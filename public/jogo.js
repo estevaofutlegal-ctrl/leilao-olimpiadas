@@ -54,7 +54,7 @@ function precisa() {
   if (g.fase === 'escala') return !m.pronto;
   return g.fase === 'copa' && !!meuPen();
 }
-const meuPen = () => S.jogo.c && S.jogo.c.ms.find(m => m.pen && !m.pen.res && [m.pen.bate, m.pen.pega].includes(S.eu) && !m.pen.foi.includes(S.eu));
+const meuPen = () => S.jogo.c && S.jogo.c.ms.find(m => m.pen && !m.pen.vai && [m.pen.bate, m.pen.pega].includes(S.eu) && !m.pen.foi.includes(S.eu));
 
 const CASCA = {}, PINTA = {};
 /* ---------- inicio ---------- */
@@ -183,27 +183,62 @@ function grito(t, cor, sub) { const g = $('#c-grito'); if (!g) return; g._h = nu
 /* gol com cinco zonas */
 const Z = { se: [92, 62, 'Canto alto esquerdo'], sd: [308, 62, 'Canto alto direito'], ie: [92, 140, 'Canto baixo esquerdo'], id: [308, 140, 'Canto baixo direito'], meio: [200, 100, 'Meio'] };
 let penK = '';
+const TRACO = 'stroke-linecap="round" stroke-linejoin="round"', LUVA = '<circle cx="-49" cy="-32" r="9" fill="#fff" stroke="#0a1a52" stroke-width="4"/>';
+const membro = (d, cor, l = 9) => `<path d="${d}" stroke="#0a1a52" stroke-width="${l + 7}" ${TRACO}/><path d="${d}" stroke="${cor}" stroke-width="${l}" ${TRACO}/>`;
+const espelha = s => `<g transform="scale(-1 1)">${s}</g>`;
+const goleiro = t => { const br = c => `<g class="${c}">${membro('M-15 -14L-46 -30', t.cor, 10)}${LUVA}</g>`, pe = c => `<g class="${c}">${membro('M-8 20L-15 58', '#fff', 8)}</g>`;
+  return `<g id="gk"><g class="gk-c">${pe('gk-p')}${espelha(pe('gk-p'))}<path d="M-19 -22H19L15 24H-15z" fill="${t.cor}" stroke="#0a1a52" stroke-width="4" stroke-linejoin="round"/><circle cy="-38" r="14" fill="#e9b48a" stroke="#0a1a52" stroke-width="4"/><path d="M-14 -40Q-13 -56 0 -55Q13 -56 14 -40Q0 -47 -14 -40z" fill="#2a1a14"/>${br('gk-b')}${espelha(br('gk-b'))}</g></g>`; };
+// quem bate aparece de costas: corre, arma a perna e chuta
+const batedor = (t, n) => { const pe = c => `<g class="${c}">${membro('M9 32L11 56', '#c98d63', 8)}<path d="M11 58H16" stroke="#0a1a52" stroke-width="15" ${TRACO}/><path d="M11 58H16" stroke="#ffce2e" stroke-width="8" ${TRACO}/></g>`, br = c => `<g class="${c}">${membro('M17 -15L33 7', '#c98d63', 8)}</g>`;
+  return `<g id="bt"><ellipse cy="64" rx="26" ry="6" fill="#0a1a52" opacity=".3"/><g class="bt-c">${espelha(pe('bt-pe'))}${pe('bt-pd')}${espelha(br('bt-be'))}${br('bt-bd')}<path d="M-16 18H16L19 37H3L0 29L-3 37H-19z" fill="${t.cor2}" stroke="#0a1a52" stroke-width="4" stroke-linejoin="round"/><path d="M-13 -24H13L24 -13L17 -3L16 21H-16L-17 -3L-24 -13z" fill="${t.cor}" stroke="#0a1a52" stroke-width="4" stroke-linejoin="round"/><text y="13" text-anchor="middle" class="bt-n">${n}</text><circle cy="-39" r="14" fill="#2a1a14" stroke="#0a1a52" stroke-width="4"/></g></g>`; };
+// o corpo do goleiro para onde as luvas alcancam o canto escolhido
+function pulo(z) {
+  const [x, y] = Z[z]; if (z === 'meio') return { corpo: 'translate(200px,112px) rotate(0deg)', bola: [200, 116] };
+  const l = x < 200 ? -1 : 1, g = y < 100 ? 52 : 80, r = g * Math.PI / 180; return { corpo: `translate(${x - l * 62 * Math.sin(r)}px,${y + 62 * Math.cos(r)}px) rotate(${l * g}deg)`, bola: [x, y] };
+}
+const LANCE = 560, VOA = 420; // ms ate o pe tocar na bola, e da bola ate o gol
+function animaPen(k, rapido) {
+  const pega = k.esc[k.bate] === k.esc[k.pega], p = pulo(k.esc[k.pega]), [x, y] = pega ? p.bola : Z[k.esc[k.bate]], chao = Math.max(y, 164), meio = k.esc[k.pega] === 'meio', ls = [];
+  const an = (el, q, op) => { if (typeof el === 'string') el = $('#c-pen ' + el); const a = el.animate(q, { fill: 'forwards', ...op }); ls.push(a); };
+  const g = (r, e = 1) => ({ transform: `rotate(${r}deg) scale(${e})` });
+  $('#c-pen').classList.add('vai');
+  // batedor
+  an('#bt', [{ transform: 'translate(104px,240px) scale(1.12)' }, { transform: 'translate(170px,216px) scale(1.08)' }], { duration: LANCE - 60, easing: 'cubic-bezier(.4,0,.7,1)' });
+  an('.bt-c', [0, -7, 0, -7, 0].map(v => ({ transform: `translateY(${v}px)` })), { duration: LANCE - 60 });
+  an('.bt-pe', [g(0), g(-26), g(22), g(-20), g(0)], { duration: LANCE - 60 });
+  an('.bt-pd', [{ ...g(0), offset: 0 }, { ...g(24), offset: .2 }, { ...g(-22), offset: .42 }, { ...g(-58), offset: .7, easing: 'ease-in' }, { ...g(8), offset: .84 }, { ...g(62, .9), offset: 1 }], { duration: LANCE / .84 });
+  an('.bt-be', [g(0), g(-30), g(20), g(-65)], { duration: LANCE }); an('.bt-bd', [g(0), g(25), g(-20), g(-50)], { duration: LANCE });
+  // bola: vai ao canto; se for gol, bate na rede e cai
+  const b = (X, Y, e, r) => `translate(${X}px,${Y}px) scale(${e}) rotate(${r}deg)`;
+  an('#pb', [{ transform: b(200, 286, 1, 0) }, { transform: b(x, y, .66, 620) }], { duration: VOA, delay: LANCE, easing: 'cubic-bezier(.2,.55,.5,1)' });
+  if (!pega) { an('#pb', [{ transform: b(x, y, .66, 620), easing: 'ease-in' }, { transform: b(x, chao, .6, 700), offset: .6 }, { transform: b(x + (x < 200 ? 7 : -7), chao - 9, .6, 740), offset: .78 }, { transform: b(x + (x < 200 ? 12 : -12), chao, .6, 780) }], { duration: 620, delay: LANCE + VOA }); an('#rede', [0, 5, -3, 2, 0].map(v => ({ transform: `translate(0,${v}px)` })), { duration: 420, delay: LANCE + VOA }); }
+  // goleiro: agacha e pula para o canto que escolheu
+  an('#gk', [{ transform: 'translate(200px,120px) rotate(0deg)' }, { transform: 'translate(200px,130px) rotate(0deg)', offset: .3, easing: 'cubic-bezier(.2,.7,.4,1)' }, { transform: p.corpo }], { duration: VOA + 200, delay: LANCE - 200 });
+  for (const el of document.querySelectorAll('#c-pen .gk-b')) an(el, [g(0), { ...g(-25), offset: .3 }, meio ? g(-150, .62) : g(50, 1.3)], { duration: VOA + 200, delay: LANCE - 200 });
+  if (!meio) for (const [i, el] of document.querySelectorAll('#c-pen .gk-p').entries()) an(el, [g(0), { ...g(16), offset: .3 }, g(i ? -14 : 24)], { duration: VOA + 200, delay: LANCE - 200 });
+  // comemora ou lamenta
+  const q = { duration: 260, delay: LANCE + VOA + 240 };
+  an('.bt-be', [g(pega ? 14 : -118)], q); an('.bt-bd', [g(pega ? 14 : -118)], q); an('.bt-pd', [g(0)], q);
+  if (!pega) an('.bt-c', [0, -20, 0, -14, 0].map(v => ({ transform: `translateY(${v}px)` })), { duration: 800, delay: LANCE + VOA + 260 });
+  if (rapido || matchMedia('(prefers-reduced-motion:reduce)').matches) for (const a of ls) a.finish(); else setTimeout(() => Som.toca('chute'), LANCE);
+}
 function penalti(m, a, b) {
   const box = $('#c-pen'), k = m.pen; box.hidden = !k; $('#c-arena').hidden = !!k; if (!k) { penK = ''; box.innerHTML = ''; box._h = null; return; }
-  const T = P(k.bate), G = P(k.pega), bato = k.bate === S.eu, pego = k.pega === S.eu, meu = bato || pego, foi = k.foi.includes(S.eu), id = k.id;
-  if (penK !== id) {
-    penK = id; box._res = false;
-    box.innerHTML = `<svg viewBox="0 0 400 250" class="trave"><rect width="400" height="250" fill="#0a1a52"/><rect y="176" width="400" height="74" fill="#ff6b2c"/><path d="M0 178H400" stroke="#fff" stroke-width="4"/><g stroke="#fff" stroke-width="1" opacity=".35">${[...Array(15)].map((_, i) => `<path d="M${50 + i * 20 + 10} 26V176"/>`).join('')}${[...Array(8)].map((_, i) => `<path d="M46 ${40 + i * 18}H354"/>`).join('')}</g><path d="M42 178V24H358V178" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
+  const T = P(k.bate), G = P(k.pega), bato = k.bate === S.eu, pego = k.pega === S.eu, meu = bato || pego, foi = k.foi.includes(S.eu), id = k.id, nova = penK !== id;
+  if (nova) {
+    penK = id; box._vai = box._res = false; box.classList.remove('vai');
+    box.innerHTML = `<svg viewBox="0 0 400 325" class="trave"><rect width="400" height="325" fill="#0a1a52"/><rect y="176" width="400" height="149" fill="#ff6b2c"/><path d="M0 178H400" stroke="#fff" stroke-width="4"/><g id="rede" stroke="#fff" stroke-width="1" opacity=".35">${[...Array(15)].map((_, i) => `<path d="M${50 + i * 20 + 10} 26V176"/>`).join('')}${[...Array(8)].map((_, i) => `<path d="M46 ${40 + i * 18}H354"/>`).join('')}</g><path d="M42 178V24H358V178" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
+    ${goleiro(G)}
     <g id="zonas">${Object.entries(Z).map(([z, [x, y, n]]) => `<g class="zona" data-f="zona" data-z="${z}" tabindex="0" role="button" aria-label="${n}"><circle cx="${x}" cy="${y}" r="35"/><circle cx="${x}" cy="${y}" r="13" class="alvo"/></g>`).join('')}</g>
-    <g id="gk"><g stroke="#0a1a52" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 20L-15 58M8 20L15 58" stroke-width="15"/><path d="M-8 20L-15 58M8 20L15 58" stroke="#fff" stroke-width="8"/><path d="M-15 -14L-46 -30M15 -14L46 -30" stroke-width="17"/><path d="M-15 -14L-46 -30M15 -14L46 -30" stroke="${G.cor}" stroke-width="10"/><path d="M-19 -22H19L15 24H-15z" fill="${G.cor}"/><circle cy="-38" r="14" fill="#e9b48a"/><path d="M-14 -40Q-13 -56 0 -55Q13 -56 14 -40Q0 -47 -14 -40z" fill="#2a1a14"/><circle cx="-49" cy="-32" r="9" fill="#fff"/><circle cx="49" cy="-32" r="9" fill="#fff"/></g></g>
-    <g id="pb"><g transform="scale(2)">${BOLA}</g></g></svg><div class="ptxt" id="p-txt"></div>`;
-    $('#p-txt')._h = null; if (meu) Som.toca('vez');
+    <circle cx="200" cy="290" r="5" fill="#fff"/>${batedor(T, k.nota)}<g id="pb"><g transform="scale(2)">${BOLA}</g></g></svg><div class="ptxt" id="p-txt"></div>`;
+    $('#p-txt')._h = null; if (meu && !k.vai) Som.toca('vez');
   }
-  box.classList.toggle('escolhe', meu && !foi && !k.res);
-  for (const z of box.querySelectorAll('.zona')) { z.classList.toggle('minha', k.esc[S.eu] === z.dataset.z && !k.res); z.setAttribute('tabindex', meu && !foi && !k.res ? 0 : -1); }
+  box.classList.toggle('escolhe', meu && !foi && !k.vai);
+  for (const z of box.querySelectorAll('.zona')) { z.classList.toggle('minha', k.esc[S.eu] === z.dataset.z && !k.vai); z.setAttribute('tabindex', meu && !foi && !k.vai ? 0 : -1); }
   const nomes = `<b>${esc(k.j)}</b> (${esc(T.time)}) contra <b>${esc(k.g)}</b> (${esc(G.time)})`;
-  poe('p-txt', k.res ? `<strong class="${k.res}">${{ gol: 'GOL!', defesa: 'DEFESA!', fora: 'PRA FORA!' }[k.res]}</strong><p>${nomes}</p>` : `<strong>${bato ? (foi ? 'Escolha feita!' : 'Onde você vai bater?') : pego ? (foi ? 'Escolha feita!' : 'Para onde o goleiro pula?') : 'Pênalti!'} <span id="p-seg"></span></strong><p>${nomes}</p>`);
-  if (k.res && !box._res) {
-    box._res = true; const [bx, by] = Z[k.esc[k.bate]], [gx, gy] = Z[k.esc[k.pega]], fora = k.res === 'fora', rapido = !A;
-    const X = fora ? (bx < 200 ? 20 : bx > 200 ? 380 : 200) : bx, Y = fora ? (bx === 200 ? 6 : by - 22) : by + (k.res === 'gol' && bx === gx && by === gy ? 26 : 0);
-    $('#pb').style.transform = `translate(${X}px,${Y}px) scale(.62) rotate(720deg)`; $('#gk').style.transform = `translate(${200 + (gx - 200) * .72}px,${gx === 200 ? 100 : gy + 6}px) rotate(${gx < 200 ? (gy < 100 ? -48 : -78) : gx > 200 ? (gy < 100 ? 48 : 78) : 0}deg)`;
-    if (!rapido) { Som.toca('chute'); setTimeout(() => Som.toca(k.res === 'gol' ? 'gol' : 'uh'), 450); }
-  }
+  poe('p-txt', k.res ? `<strong class="${k.res}">${k.res === 'gol' ? 'GOL!' : 'DEFENDEU!'}</strong><p>${nomes}</p>` : k.vai ? `<strong>Lá vai ${esc(k.j)}…</strong><p>${nomes}</p>` : `<strong>${bato ? (foi ? 'Escolha feita!' : 'Onde você vai bater?') : pego ? (foi ? 'Escolha feita!' : 'Para onde o goleiro pula?') : 'Pênalti!'} <span id="p-seg"></span></strong><p>${nomes}</p>`);
+  if (k.vai && !box._vai) { box._vai = true; animaPen(k, !!k.res || (nova && !A)); }
+  if (k.res && !box._res) { box._res = true; if (A && !nova) Som.toca(k.res === 'gol' ? 'gol' : 'uh'); }
 }
 /* ---------- podio ---------- */
 CASCA.fim = () => cab() + `<main class="fim"><h1 id="f-tit"></h1><section class="podio" id="f-podio"></section><section class="quadro" id="f-time"></section><section class="quadro" id="c-art"></section><section class="quadro" id="c-tab"></section><section class="quadro" id="c-chave"></section><div class="rodape" id="f-ir"></div></main>`;
@@ -228,7 +263,7 @@ function bate() {
     if (s !== tiqueS && !l.vendido && s <= 5 && s > 0) Som.toca('tique'); tiqueS = s;
   } else if (g.fase === 'escala') { const s = Math.max(0, Math.ceil((g.fim - t) / 1000)); poe('e-seg', led(s, 2)); if (s !== tiqueS && s <= 5 && s > 0) Som.toca('tique'); tiqueS = s; }
   else if (g.fase === 'copa') {
-    const m = g.c.ms.find(x => x.id === foco), sg = $('#p-seg'); if (m && m.pen && !m.pen.res && sg) poe(sg, String(Math.max(0, Math.ceil((m.pen.fim - t) / 1000))));
+    const m = g.c.ms.find(x => x.id === foco), sg = $('#p-seg'); if (m && m.pen && !m.pen.vai && sg) poe(sg, String(Math.max(0, Math.ceil((m.pen.fim - t) / 1000))));
     if (g.c.prox) poe($('#c-prox'), g.c.ms.some(x => x.nome === 'Final' && x.rod === g.c.rod) ? 'Pódio em instantes' : `Próxima fase em ${Math.max(0, Math.ceil((g.c.prox - t) / 1000))}`);
   }
 }
@@ -249,7 +284,7 @@ function confete() {
 
 /* ---------- janelas ---------- */
 const janela = (q, tit, html, cls = '') => { const d = $('#dlg'); d.dataset.q = q; d.className = cls; d.innerHTML = `<div class="dt"><h2 id="dlg-t">${tit}</h2><button class="red" data-f="fecha" aria-label="Fechar">${ico('x')}</button></div>${html}`; if (!d.open) d.showModal(); d.scrollTop = 0; };
-const COMO = `<ol class="como"><li><b>Leilão.</b> Cada técnico tem 100 moedas para montar um time de 5: um goleiro e quatro de linha. O número da camisa é a nota do jogador.</li><li><b>Lances.</b> Cada jogador fica 16 segundos na mesa e cada lance soma 3. O jogo guarda 1 moeda para cada vaga que falta. Moeda que sobra não vale nada.</li><li><b>Passar.</b> Se todo mundo passar, o martelo bate na hora.</li><li><b>Escalação.</b> 30 segundos para escolher formação, estilo e postura. Jogador fora de posição rende menos.</li><li><b>Estilos.</b> Contra-ataque vence pressão, pressão vence toque de bola, toque de bola vence contra-ataque.</li><li><b>Jogos.</b> Você pode mudar a tática com a bola rolando.</li><li><b>Pênalti.</b> Quem bate e quem defende escolhem um canto em segredo, em 10 segundos. Empate no mata-mata vai direto para os pênaltis.</li></ol>`;
+const COMO = `<ol class="como"><li><b>Leilão.</b> Cada técnico tem 100 moedas para montar um time de 5: um goleiro e quatro de linha. O número da camisa é a nota do jogador.</li><li><b>Lances.</b> Cada jogador fica 16 segundos na mesa e cada lance soma 3. O jogo guarda 1 moeda para cada vaga que falta. Moeda que sobra não vale nada.</li><li><b>Passar.</b> Se todo mundo passar, o martelo bate na hora.</li><li><b>Escalação.</b> 30 segundos para escolher formação, estilo e postura. Jogador fora de posição rende menos.</li><li><b>Estilos.</b> Contra-ataque vence pressão, pressão vence toque de bola, toque de bola vence contra-ataque.</li><li><b>Jogos.</b> Você pode mudar a tática com a bola rolando.</li><li><b>Pênalti.</b> Quem bate e quem defende escolhem um canto em segredo, em 10 segundos. O chute nunca vai para fora: só não é gol se o goleiro pular no mesmo canto. Empate no mata-mata vai direto para os pênaltis.</li></ol>`;
 let ed = null;
 function abreLista() {
   if (dono() && !S.jogo) return editor();

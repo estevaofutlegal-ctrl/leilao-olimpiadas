@@ -40,13 +40,16 @@ const ate = (g, t0, f, max = 3e7) => { let t = t0; while (!f() && t < max) { t +
   t += 100; g.tique(t); assert.equal(g.fase, 'copa'); const m = g.c.ms[0]; assert.equal(m.nome, 'Final');
   g.chute(m, 0, t, true); assert(g.zona(m.a, 0, 'se', t)); assert(!g.zona(m.a, 0, 'sd', t), 'nao troca'); assert(!g.zona('x', 0, 'sd', t));
   assert.deepEqual(g.visao(m.b).c.ms[0].pen.esc, {}, 'escolha do rival escondida'); assert.deepEqual(g.visao(m.b).c.ms[0].pen.foi, [m.a]);
-  assert(g.zona(m.b, 0, 'id', t)); g.tique(t + 600); assert(m.pen.res); assert.equal(Object.keys(g.visao('espia').c.ms[0].pen.esc).length, 2);
+  assert(g.zona(m.b, 0, 'id', t)); g.tique(t + 600); assert(m.pen.vai && !m.pen.res, 'bola no ar'); assert.deepEqual(m.g, [0, 0]); assert(!g.zona(m.a, 0, 'sd', t + 700)); assert.equal(Object.keys(g.visao('espia').c.ms[0].pen.esc).length, 2);
+  g.tique(t + 1800); assert.equal(m.pen.res, 'gol', 'cantos diferentes'); assert.deepEqual(m.cob, [[1], []]);
+  for (const [x, y, r] of [['se', 'se', 'defesa'], ['meio', 'meio', 'defesa'], ['id', 'meio', 'gol']]) { m.cob = [[], []]; g.chute(m, 1, t, true); g.zona(m.b, 0, x, t); g.zona(m.a, 0, y, t); g.passoPen(m, t); g.passoPen(m, t); assert.equal(m.pen.res, r); assert.deepEqual(m.cob, [[], [r === 'gol' ? 1 : 0]]); }
+  g.chute(m, 0, t, true); g.passoPen(m, t); assert(D.ZONAS.includes(m.pen.esc[m.a]) && D.ZONAS.includes(m.pen.esc[m.b]), 'sem escolha: canto sorteado');
 }
 assert.equal(Jogo.formato(3, 'mata'), 'grupo'); assert.equal(Jogo.formato(4, 'mata'), 'mata'); assert.equal(Jogo.formato(2, 'grupo'), 'mata');
 assert.match(Jogo.falta(8, D.JOGADORES.filter(j => j.ovr > 85)), /goleiros/); assert.equal(Jogo.falta(8, D.JOGADORES), null);
 
 // campeonatos inteiros com relogio simulado
-const N = Number(process.argv[2] || 400), est = { gols: 0, jogos: 0, pen: 0, disp: 0, sobra: 0, times: 0, tempo: {}, maisForte: 0, dec: 0, preco: [] };
+const N = Number(process.argv[2] || 400), est = { gols: 0, jogos: 0, pen: 0, pen2: 0, bate: 0, pega: 0, disp: 0, sobra: 0, times: 0, tempo: {}, maisForte: 0, dec: 0, preco: [] };
 for (let k = 0; k < N; k++) {
   const n = 2 + k % 7, g = novo(n, k % 3, { formato: k % 2 ? 'mata' : 'grupo' });
   let t = ate(g, 0, () => g.fase !== 'leilao'); const leilao = t; (est.tempo[n] ||= []).push(leilao / 60000);
@@ -56,12 +59,12 @@ for (let k = 0; k < N; k++) {
   const { ms, podio } = g.c; assert(podio[0] && podio[1] && podio[0] !== podio[1]); assert.equal(!!podio[2], n > 2); assert.equal(new Set(podio.filter(Boolean)).size, Math.min(n, 3));
   if (g.formato === 'grupo') { const gr = ms.filter(m => m.fase === 'grupo'); assert.equal(gr.length, n * (n - 1) / 2); assert.equal(new Set(gr.map(m => [m.a, m.b].sort().join())).size, gr.length); for (let r = 0; r < g.c.rodGrupo; r++) { const q = gr.filter(m => m.rod === r).flatMap(m => [m.a, m.b]); assert.equal(new Set(q).size, q.length); } }
   for (const m of ms) {
-    assert.equal(m.st, 'fim'); if (m.fase === 'mata') assert(m.venc); est.jogos++; est.gols += m.g[0] + m.g[1]; if (m.planoPen) est.pen++; if (m.cob[0].length) est.disp++;
+    assert.equal(m.st, 'fim'); if (m.fase === 'mata') assert(m.venc); est.jogos++; est.gols += m.g[0] + m.g[1]; { const q = m.ev.filter(e => e.tipo === 'penalti').length; assert.equal(q, m.planoPen.length); if (q) est.pen++; if (q > 1) est.pen2++; } for (const e of m.ev) if (e.pen) { est.bate++; if (e.tipo === 'defesa') est.pega++; assert(!/fora/i.test(e.txt)); } if (m.cob[0].length) est.disp++;
     for (const l of [0, 1]) assert.equal(m.ev.filter(e => e.autor && e.lado === l).length, m.g[l], 'todo gol tem autor');
     if (m.venc) { const f = p => { const x = g.forca(g.p(p)); return x.at + x.df; }; est.dec++; if ((f(m.a) >= f(m.b)) === (m.venc === m.a)) est.maisForte++; }
   }
   JSON.stringify(g.visao('t0'));
 }
 const f = (a, b) => (a / b).toFixed(2);
-console.log(`regras: ok (${N} campeonatos). gols/jogo ${f(est.gols, est.jogos)} | jogos com pênalti ${f(est.pen, est.jogos)} | disputas ${f(est.disp, est.jogos)} | mais forte vence ${f(est.maisForte, est.dec)} | moedas que sobram por robô ${f(est.sobra, est.times)}`);
+console.log(`regras: ok (${N} campeonatos). gols/jogo ${f(est.gols, est.jogos)} | jogos com pênalti ${f(est.pen, est.jogos)} (dois ou mais ${(est.pen2 / est.jogos).toFixed(3)}) | pênaltis defendidos ${f(est.pega, est.bate)} | disputas ${f(est.disp, est.jogos)} | mais forte vence ${f(est.maisForte, est.dec)} | moedas que sobram por robô ${f(est.sobra, est.times)}`);
 console.log('minutos de leilão por nº de times:', Object.entries(est.tempo).map(([n, a]) => n + '=' + (a.reduce((x, y) => x + y) / a.length).toFixed(1)).join(' '));

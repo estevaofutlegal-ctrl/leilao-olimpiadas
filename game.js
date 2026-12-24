@@ -1,7 +1,7 @@
 // Regras do jogo. Nao sabe nada de internet: recebe jogadas e o relogio, devolve o estado.
 const D = require('./public/dados.js');
 const FRASES = require('./narra.js');
-const LOTE = 16000, MAIS = 3000, VENDIDO = 2800, ESCALA = 30000, CHUTE = 10000, REVELA = 3800;
+const LOTE = 16000, MAIS = 3000, VENDIDO = 2800, ESCALA = 30000, CHUTE = 10000, VOO = 1150, REVELA = 2700;
 const RITMO = { grupo: 2200, mata: 3200 }, INTERVALO = 6000, ENTRE = 7000;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -184,8 +184,9 @@ class Jogo {
   apita(agora) {
     for (const m of this.c.ms) if (m.rod === this.c.rod) {
       m.st = 'vivo'; m.prox = agora + 2500;
-      // cerca de 10% das partidas tem um penalti, mais provavel para quem ataca melhor
-      if (this.r() < .1) { const [x, y] = this.poder(m); m.planoPen = { em: this.pega([3, 5, 7, 9, 11, 15, 17, 19, 21]), lado: this.r() < clamp(.5 + (x - y) / 40, .15, .85) ? 0 : 1 }; }
+      // 10% de chance de ter penalti; se teve, mais 10% de ter outro, e assim por diante. Mais provavel para quem ataca melhor
+      const [x, y] = this.poder(m), vagas = this.mistura([3, 5, 7, 9, 11, 15, 17, 19, 21]); m.planoPen = [];
+      while (vagas.length && this.r() < .1) m.planoPen.push({ em: vagas.pop(), lado: this.r() < clamp(.5 + (x - y) / 40, .15, .85) ? 0 : 1 });
     }
     this.c.prox = null;
   }
@@ -216,7 +217,8 @@ class Jogo {
       return this.chute(m, 0, agora, true);
     }
     m.min = i < 12 ? Math.round(i * 20 / 12) : Math.min(40, 20 + Math.round((i - 12) * 20 / 12));
-    if (m.planoPen && m.planoPen.em === i) { const l = m.planoPen.lado; this.fala(m, 'penalti', `PÊNALTI para o ${this.p(l ? m.b : m.a).time}!`, l); return this.chute(m, l, agora, false); }
+    const plano = m.planoPen.find(q => q.em === i);
+    if (plano) { const l = plano.lado; this.fala(m, 'penalti', `PÊNALTI para o ${this.p(l ? m.b : m.a).time}!`, l); return this.chute(m, l, agora, false); }
     const [x, y] = this.poder(m), lado = this.r() < clamp(.5 + (x - y) / 45, .25, .75) ? 0 : 1, dif = lado ? y : x;
     const gol = clamp(.2 + dif / 100, .09, .34), s = this.r();
     if (s < gol) { m.g[lado]++; return this.narra(m, 'gol', lado); }
@@ -235,26 +237,27 @@ class Jogo {
     const T = this.p(lado ? m.b : m.a), G = this.p(lado ? m.a : m.b), pos = D.FORM[T.esc.formacao];
     const ordem = T.esc.vagas.map((id, i) => ({ j: T.elenco.find(x => x.id === id), n: D.nota(T.elenco.find(x => x.id === id), pos[i]) })).slice(1).sort((a, b) => b.n - a.n);
     const c = ordem[disputa ? m.cob[lado].length % ordem.length : 0], g = G.elenco.find(j => j.id === G.esc.vagas[0]);
-    m.pen = { id: ++this.ev, disputa, lado, bate: T.id, pega: G.id, j: c.j, nota: c.n, g, esc: {}, fim: agora + CHUTE, res: null };
+    m.pen = { id: ++this.ev, disputa, lado, bate: T.id, pega: G.id, j: c.j, nota: c.n, g, esc: {}, fim: agora + CHUTE, vai: false, res: null };
     for (const p of [T, G]) if (this.auto(p)) m.pen.esc[p.id] = this.pega(D.ZONAS);
     m.prox = m.pen.fim; if (Object.keys(m.pen.esc).length === 2) m.prox = agora + 2200;
   }
   zona(pid, mid, z, agora) {
     const m = this.fase === 'copa' && this.c.ms.find(x => x.id === mid), k = m && m.pen;
-    if (!k || k.res || agora >= k.fim || !D.ZONAS.includes(z) || (pid !== k.bate && pid !== k.pega) || k.esc[pid]) return false;
+    if (!k || k.vai || agora >= k.fim || !D.ZONAS.includes(z) || (pid !== k.bate && pid !== k.pega) || k.esc[pid]) return false;
     k.esc[pid] = z; if (Object.keys(k.esc).length === 2) m.prox = Math.min(m.prox, agora + 600);
     return true;
   }
   passoPen(m, agora) {
     const k = m.pen, T = this.p(k.bate), G = this.p(k.pega);
-    if (!k.res) {
-      k.esc[k.bate] ||= 'meio'; k.esc[k.pega] ||= 'meio';
-      const dif = k.nota * .7 + this.forca(T).at * .3 - D.nota(k.g, 'GOL');
-      const prob = k.esc[k.bate] === k.esc[k.pega] ? clamp(.25 + dif / 150, .1, .45) : clamp(.86 + dif / 100, .65, .95);
-      const gol = this.r() < prob; k.res = gol ? 'gol' : k.esc[k.bate] === k.esc[k.pega] ? 'defesa' : 'fora';
+    if (!k.vai) { // as escolhas aparecem e a bola parte; o placar so muda quando ela chega. Quem nao escolheu vai em qualquer canto
+      k.esc[k.bate] ||= this.pega(D.ZONAS); k.esc[k.pega] ||= this.pega(D.ZONAS);
+      k.vai = true; m.prox = agora + VOO; return;
+    }
+    if (!k.res) { // nao existe chute para fora: so nao e gol se o goleiro pular no mesmo canto
+      const gol = k.esc[k.bate] !== k.esc[k.pega]; k.res = gol ? 'gol' : 'defesa';
       if (k.disputa) m.cob[k.lado].push(gol ? 1 : 0); else if (gol) m.g[k.lado]++;
       const [x, y] = this.pens(m), placar = k.disputa ? ` Pênaltis: ${x} a ${y}.` : '';
-      this.fala(m, gol ? 'gol' : 'defesa', (gol ? `GOL! ${k.j.nome} converte para o ${T.time}!` : k.res === 'fora' ? `PRA FORA! ${k.j.nome} manda na trave e perde o pênalti.` : `DEFENDEU ${k.g.nome}! Pegou a cobrança de ${k.j.nome}.`) + placar, k.lado, gol && !k.disputa ? { autor: k.j.nome, de: T.id, jid: k.j.id, pen: 1 } : { pen: 1 });
+      this.fala(m, gol ? 'gol' : 'defesa', (gol ? `GOL! ${k.j.nome} converte para o ${T.time}!` : `DEFENDEU ${k.g.nome}! Pegou a cobrança de ${k.j.nome}.`) + placar, k.lado, gol && !k.disputa ? { autor: k.j.nome, de: T.id, jid: k.j.id, pen: 1 } : { pen: 1 });
       m.prox = agora + REVELA; return;
     }
     m.pen = null;
@@ -342,7 +345,7 @@ class Jogo {
         ms: c.ms.map(m => {
           const o = { id: m.id, a: m.a, b: m.b, rod: m.rod, fase: m.fase, nome: m.nome, st: m.st, g: m.g, f: m.f, min: m.min, venc: m.venc, cob: m.cob };
           if (m.rod === c.rod) o.ev = m.ev.slice(-30);
-          if (m.pen) { const k = m.pen; o.pen = { id: k.id, disputa: k.disputa, lado: k.lado, bate: k.bate, pega: k.pega, j: k.j.nome, g: k.g.nome, fim: k.fim, res: k.res, n: m.cob[0].length + m.cob[1].length, foi: Object.keys(k.esc), esc: k.res ? k.esc : pid in k.esc ? { [pid]: k.esc[pid] } : {} }; }
+          if (m.pen) { const k = m.pen; o.pen = { id: k.id, disputa: k.disputa, lado: k.lado, bate: k.bate, pega: k.pega, j: k.j.nome, g: k.g.nome, nota: k.j.ovr, fim: k.fim, vai: k.vai, res: k.res, n: m.cob[0].length + m.cob[1].length, foi: Object.keys(k.esc), esc: k.vai ? k.esc : pid in k.esc ? { [pid]: k.esc[pid] } : {} }; }
           return o;
         }) };
     }
