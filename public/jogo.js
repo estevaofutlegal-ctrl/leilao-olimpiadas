@@ -1,0 +1,300 @@
+const D = DADOS, $ = s => document.querySelector(s), app = $('#app');
+const guarda = { le(k) { try { return JSON.parse(localStorage.getItem('leilao.' + k)); } catch { return null; } }, poe(k, v) { try { v == null ? localStorage.removeItem('leilao.' + k) : localStorage.setItem('leilao.' + k, JSON.stringify(v)); } catch {} } };
+const URLSALA = (new URLSearchParams(location.search).get('sala') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+let S = null, A = null, ws, parou = false, ligado = false, tela = '', dif = 0, chegou = 0, tentativas = 0;
+let lista = D.JOGADORES, pend = new Map(), nClique = 0, foco = null, focoRod = -1, ultimoEv = -1, marca = null, tiqueS = -1, criei = false;
+const relogio = () => S ? S.agora + (performance.now() - chegou) * S.vel : 0;
+const eu = () => S.jogo && S.jogo.ps.find(p => p.id === S.eu);
+const dono = () => S.dono === S.eu;
+const P = id => S.jogo.ps.find(p => p.id === id);
+const POSN = { GOL: 'Goleiro', FIXO: 'Fixo', ALA: 'Ala', 'PIVÔ': 'Pivô' };
+
+/* ---------- conexao ---------- */
+const tx = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); else if (S) aviso('Reconectando…'); };
+function liga() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onopen = () => {
+    ligado = true; tentativas = 0; const v = guarda.le('vaga');
+    if (v && (!URLSALA || URLSALA === v.cod)) tx({ t: 'volta', ...v }); else if (!S) mostra();
+    document.body.classList.remove('caiu');
+  };
+  ws.onmessage = e => recebe(JSON.parse(e.data));
+  ws.onclose = () => { ligado = false; if (parou) return; if (S || tentativas > 1) document.body.classList.add('caiu'); setTimeout(liga, Math.min(5000, 400 * 2 ** tentativas++)); };
+}
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !parou && ws && ws.readyState > 1) { tentativas = 0; } });
+function recebe(m) {
+  if (m.t === 'entrou') { guarda.poe('vaga', { cod: m.cod, chave: m.chave }); history.replaceState(0, '', '/?sala=' + m.cod); if (criei && guarda.le('lista')) { tx({ t: 'lista', lista: guarda.le('lista') }); aviso('Usando a sua lista de jogadores.'); } criei = false; if (m.ver) aviso('Você entrou na torcida.'); }
+  else if (m.t === 'erro') aviso(m.msg);
+  else if (m.t === 'visto') { pend.delete(m.id); if (m.erro) aviso(m.erro); }
+  else if (m.t === 'lista') { lista = m.lista || D.JOGADORES; if ($('#dlg').open && $('#dlg').dataset.q === 'lista' && !dono()) abreLista(); }
+  else if (m.t === 'fora') { guarda.poe('vaga', null); S = A = null; if (location.search && !URLSALA) history.replaceState(0, '', '/'); $('#dlg').close(); mostra(); }
+  else if (m.t === 'trocou') { parou = true; S = null; app.innerHTML = '<main class="inicio"><h1>Você abriu o jogo em outra aba</h1><p>Continue por lá, ou jogue por aqui.</p><button class="b forte" onclick="location.reload()">Jogar aqui</button></main>'; }
+  else if (m.t === 'sala') {
+    const voltou = !S; A = S; S = m; chegou = performance.now();
+    if (voltou && S.jogo && S.jogo.l) for (const [, x] of pend) if (x.lote === S.jogo.l.n) tx(x);
+    mostra();
+  }
+}
+const aviso = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(aviso.t); aviso.t = setTimeout(() => e.classList.remove('on'), 2800); };
+
+/* ---------- desenho: so troca o pedaco que mudou ---------- */
+function poe(id, html) { const e = typeof id === 'string' ? $('#' + id) : id; if (e && e._h !== html) { e.innerHTML = html; e._h = html; return true; } return false; }
+const cab = extra => `<header class="topo"><a class="marca" href="/" data-f="nada"><b>Leilão Olimpíadas</b><i>Jataí</i></a><nav>${extra || ''}<button class="red" data-f="como" aria-label="Como jogar" title="Como jogar">${ico('livro')}</button><button class="red" data-f="som" id="bsom" aria-label="Som" title="Som">${ico(Som.ligado ? 'som' : 'mudo')}</button>${S ? `<button class="red" data-f="sair" aria-label="Sair da sala" title="Sair da sala">${ico('sair')}</button>` : ''}</nav></header>`;
+const convite = () => `<button class="red" data-f="convida" aria-label="Convidar" title="Convidar">${ico('elo')}</button>`;
+function mostra() {
+  const nova = !S ? 'inicio' : !S.jogo ? 'sala' : S.jogo.fase;
+  if (nova !== tela) { tela = nova; document.body.dataset.tela = nova; marca = null; tiqueS = -1; app.innerHTML = CASCA[nova](); scrollTo(0, 0); }
+  if (S && PINTA[nova]) PINTA[nova]();
+  document.title = S && S.jogo && precisa() ? '● Sua vez | Leilão Jataí' : 'Leilão Olimpíadas Jataí';
+  bate();
+}
+function precisa() {
+  const g = S.jogo, m = eu(); if (!m) return false;
+  if (g.fase === 'escala') return !m.pronto;
+  return g.fase === 'copa' && !!meuPen();
+}
+const meuPen = () => S.jogo.c && S.jogo.c.ms.find(m => m.pen && !m.pen.res && [m.pen.bate, m.pen.pega].includes(S.eu) && !m.pen.foi.includes(S.eu));
+
+const CASCA = {}, PINTA = {};
+/* ---------- inicio ---------- */
+CASCA.inicio = () => {
+  const n = guarda.le('nome') || '', craques = [...D.JOGADORES].filter(j => j.ovr >= 88).sort(() => Math.random() - .5), gol = craques.find(j => j.pos === 'GOL');
+  const tres = [craques.filter(j => j !== gol)[0], gol, craques.filter(j => j !== gol)[1]];
+  return cab() + `<main class="inicio"><section class="capa"><h1><span>Leilão</span><span>Olimpíadas</span><em>Jataí</em></h1><p>100 moedas, 5 jogadores e uma medalha de ouro. Dispute os craques com seus amigos.</p><div class="leque">${tres.map(j => figurinha(j)).join('')}</div></section>
+  <form class="ficha" id="form"><label for="nome">Seu nome</label><input id="nome" maxlength="14" autocomplete="nickname" value="${esc(n)}" placeholder="Como te chamam?">
+  ${URLSALA ? `<button class="b forte" data-f="entra">Entrar na sala ${URLSALA}</button><div class="dois"><button class="b" type="button" data-f="assiste">Só assistir</button><button class="b" type="button" data-f="cria">Criar outra</button></div><input type="hidden" id="cod" value="${URLSALA}">`
+    : `<button class="b forte" type="button" data-f="cria">Criar sala</button><label for="cod">Recebeu um código?</label><input id="cod" maxlength="5" placeholder="K7M2P" autocapitalize="characters" autocomplete="off" spellcheck="false"><div class="dois"><button class="b" data-f="entra">Entrar</button><button class="b" type="button" data-f="assiste">Só assistir</button></div>`}</form></main>`;
+};
+/* ---------- sala de espera ---------- */
+CASCA.sala = () => cab() + `<main class="espera"><section class="quadro cod"><h2>Código da sala</h2><strong id="codigo">${S.cod}</strong><button class="b forte" data-f="convida">${ico('elo')}Convidar amigos</button></section>
+<section class="quadro" id="s-times"></section><section class="quadro" id="s-meu"></section><section class="quadro" id="s-regras"></section><div class="rodape" id="s-ir"></div></main>`;
+PINTA.sala = () => {
+  const me = S.gente.find(m => m.id === S.eu), meu = S.vagas.find(v => v.id === S.eu), torc = S.gente.filter(m => m.ver);
+  poe('s-times', `<h2>Times <small>${S.vagas.length}</small></h2><ul class="times">${S.vagas.map(v => { const g = S.gente.find(m => m.id === v.id); return `<li class="${v.id === S.eu ? 'eu' : ''} ${v.bot ? 'bot' : ''}">${escudo({ ...v, nome: v.time })}<div><b>${esc(v.time)}</b><small>${v.bot ? 'Robô' : esc(v.nome) + (v.id === S.dono ? ' · dono da sala' : '') + (g && !g.on ? ' · caiu' : '')}</small></div></li>`; }).join('')}</ul>${torc.length ? `<p class="torc">${ico('gente')} Torcida: ${torc.map(m => esc(m.nome)).join(', ')}</p>` : ''}`);
+  poe('s-meu', me.ver ? `<h2>Você está na torcida</h2><p>Vai ver tudo ao vivo, sem dar lances.</p><button class="b" data-f="papel" data-v="0">Quero jogar</button>`
+    : `<h2>Seu time</h2><div class="escolhe">${D.TIMES.map(t => { const de = S.vagas.find(v => !v.bot && v.k === t.k); return `<button data-f="time" data-k="${t.k}" aria-pressed="${meu.k === t.k}" ${de && de.id !== S.eu ? 'disabled' : ''}>${escudo(t)}<span>${esc(t.nome)}</span></button>`; }).join('')}</div><div class="dois"><button class="b" data-f="meutime">Criar meu time</button><button class="b" data-f="papel" data-v="1">Ir para a torcida</button></div>`);
+  const d = dono(), op = S.n === 4 || S.n === 8, txt = S.n === 2 ? 'Com 2 times, é final direta.' : S.formato === 'mata' ? 'Perdeu, saiu. Sem fase de grupos.' : S.n === 3 ? 'Todos contra todos. Os 2 melhores fazem a final.' : 'Todos contra todos. Os 4 melhores vão à semifinal.';
+  poe('s-regras', `<h2>Campeonato</h2><div class="linha"><span>Quantos times</span><div class="passos"><button data-f="n" data-v="-1" aria-label="Menos times" ${d && S.n > 2 && S.n > S.vagas.filter(v => !v.bot).length ? '' : 'disabled'}>${ico('menos')}</button><b>${S.n}</b><button data-f="n" data-v="1" aria-label="Mais times" ${d && S.n < 8 ? '' : 'disabled'}>${ico('mais')}</button></div></div>
+  ${op ? `<div class="seg" role="group" aria-label="Formato">${[['grupo', 'Fase de grupos'], ['mata', 'Mata-mata direto']].map(([k, t]) => `<button data-f="formato" data-v="${k}" aria-pressed="${S.formato === k}" ${d ? '' : 'disabled'}>${t}</button>`).join('')}</div>` : ''}<p>${txt} As vagas que sobrarem viram robôs.</p><button class="b" data-f="lista">Ver jogadores (${S.listaN})${S.listaV ? ' · lista editada' : ''}</button>`);
+  poe('s-ir', d ? `${S.falta ? `<p class="alerta">${esc(S.falta)}</p>` : ''}<button class="b forte grande" data-f="comeca" ${S.falta ? 'disabled' : ''}>Começar o leilão</button>` : `<p>Esperando ${esc((S.gente.find(m => m.id === S.dono) || {}).nome || '')} começar</p>`);
+};
+/* ---------- leilao ---------- */
+CASCA.leilao = () => cab(convite()) + `<main class="leilao"><section class="palco"><div id="l-fig"></div><div class="painel"><div class="lote" id="l-lote"></div><div class="placar"><div id="l-lance"></div><div id="l-seg"></div></div><div id="l-lider"></div></div><div class="barra"><i id="l-barra"></i></div><p class="fala" id="l-fala"></p>
+<div class="lances" id="l-bot"><button class="b lance" data-f="lance" data-m="1"><b>+1</b><small></small></button><button class="b lance" data-f="lance" data-m="5"><b>+5</b><small></small></button><button class="b lance" data-f="lance" data-m="10"><b>+10</b><small></small></button><button class="b lance tudo" data-f="lance" data-m="tudo"><b>TUDO</b><small></small></button><button class="b passar" data-f="passa">Passar</button></div><p class="veto" id="l-veto"></p></section>
+<section class="meu" id="l-meu"></section><section class="rivais" id="l-rivais"></section><section class="hist" id="l-hist"></section></main>`;
+const pinos = p => { const g = p.elenco.some(j => j.pos === 'GOL'), n = p.elenco.length - g; return `<span class="pinos" aria-label="${p.elenco.length} de 5 jogadores"><i class="g ${g ? 'on' : ''}"></i>${[0, 1, 2, 3].map(i => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`; };
+const elenco = p => { const g = p.elenco.find(j => j.pos === 'GOL'), l = p.elenco.filter(j => j !== g); return [g, ...[0, 1, 2, 3].map(i => l[i])].map((j, i) => j ? `<li>${mini(j)}<b>${esc(j.nome.split(' ')[0])}</b><small>${j.pos} · ${moeda}${j.preco}</small></li>` : `<li class="vazio"><span class="mini">${i ? '' : 'GOL'}</span><b>${i ? 'Vaga' : 'Goleiro'}</b></li>`).join(''); };
+PINTA.leilao = () => {
+  const l = S.jogo.l, m = eu(), lid = l.lider && P(l.lider), v = l.vendido, meu = l.lider === S.eu;
+  const antes = A && A.jogo && A.jogo.l;
+  if (poe('l-fig', figurinha(l.j) ) || marca !== l.n) { if (marca !== null || !antes) Som.toca('carta'); marca = l.n; const f = $('#l-fig .fig'); f.classList.add('chega'); }
+  $('#l-fig').classList.toggle('vendido', v);
+  let selo = $('#l-fig .selo');
+  if (v && !selo) { selo = document.createElement('div'); selo.className = 'selo'; selo.innerHTML = lid ? `<b>Vendido!</b>` : `<b>Ninguém quis</b>`; selo.style.setProperty('--c', lid ? lid.cor : '#c9d2ea'); $('#l-fig').append(selo); } else if (!v && selo) selo.remove();
+  poe('l-lote', `<span>Lote ${l.n}</span>${l.repesca ? '<span class="tag">Repescagem</span>' : ''}`);
+  if (poe('l-lance', led(l.lance, 3) + '<small>moedas</small>') && l.lance) anima($('#l-lance'), 'pula');
+  poe('l-lider', lid ? `<div class="lider ${meu ? 'eu' : ''}">${escudo(lid)}<div><b>${meu ? 'O lance é seu!' : esc(lid.time)}</b><small>${v ? 'Levou o craque' : meu ? 'Torça para ninguém cobrir' : lid.bot ? 'Robô' : esc(lid.nome)}</small></div></div>` : `<div class="lider sem"><div><b>${v ? 'Sem lances' : 'Sem lances ainda'}</b><small>${v ? 'Volta na repescagem' : 'Quem abre a disputa?'}</small></div></div>`);
+  if (antes && antes.n === l.n) {
+    if (v && !antes.vendido) { Som.toca(meu ? 'meu' : 'martelo'); if (lid) voaMoedas(lid.id); }
+    else if (l.lance > antes.lance) Som.toca(meu ? 'lance' : antes.lider === S.eu ? 'passaram' : 'rival');
+  }
+  // os botoes nunca sao trocados, so ligados e desligados: assim nenhum clique se perde
+  const passei = m && l.passou.includes(m.id), veto = !m ? 'Você está na torcida.' : l.naoCabe ? l.naoCabe : passei ? 'Você passou neste jogador.' : '';
+  $('#l-bot').hidden = !m; 
+  if (m) for (const b of document.querySelectorAll('#l-bot button')) {
+    const k = b.dataset.m, val = k === 'tudo' ? l.teto : l.lance + +k, ruim = v || meu || passei || !!l.naoCabe || (k ? val > l.teto || val <= l.lance : false);
+    b.setAttribute('aria-disabled', ruim); if (k) poe(b.lastElementChild, l.naoCabe ? '&nbsp;' : k === 'tudo' ? `${l.teto} moedas` : `vai a ${val}`);
+  }
+  poe('l-veto', esc(veto));
+  if (m) poe('l-meu', `<h2>${escudo(m)}<span>${esc(m.time)}</span><b class="saldo">${moeda}${m.moedas}</b></h2><ul class="elenco">${elenco(m)}</ul>`); else $('#l-meu').hidden = true;
+  const r = S.jogo.ps.filter(p => p.id !== S.eu); $('#l-rivais').style.setProperty('--n', Math.min(4, r.length)); $('#l-rivais').classList.toggle('muitos', r.length > 4);
+  poe('l-rivais', r.map(p => { const cheio = p.elenco.length === 5, e = cheio ? 'Completo' : l.lider === p.id ? (v ? 'Levou!' : 'Liderando') : l.passou.includes(p.id) ? 'Passou' : p.fora ? 'Automático' : ''; return `<button class="rival ${l.lider === p.id ? 'lid' : ''} ${cheio || l.passou.includes(p.id) ? 'off' : ''}" data-f="ver" data-id="${p.id}" id="r-${p.id}">${escudo(p)}<span class="rn"><b>${esc(p.time)}</b><small>${e || (p.bot ? 'Robô' : esc(p.nome))}</small></span><b class="saldo">${moeda}${p.moedas}</b>${pinos(p)}</button>`; }).join(''));
+  poe('l-hist', `<h2>Últimos lotes</h2><ol>${[...l.hist].reverse().map(h => { const p = h.quem && P(h.quem); return `<li><b>${esc(h.nome)}</b><span>${p ? `${esc(p.time)} · ${h.preco}` : 'ninguém quis'}</span></li>`; }).join('') || '<li><span>O primeiro craque está na mesa.</span></li>'}</ol>`);
+};
+/* ---------- escalacao ---------- */
+const NOMES = { estilo: { toque: ['Toque de bola', 'Vence o contra-ataque'], contra: ['Contra-ataque', 'Vence a pressão'], pressao: ['Pressão', 'Vence o toque de bola'] }, postura: { defensiva: ['Defensiva', 'Segura atrás'], equilibrada: ['Equilibrada', 'Meio a meio'], ofensiva: ['Ofensiva', 'Vai para cima'] }, formacao: { '1-2-1': ['1-2-1', 'Losango'], '2-1-1': ['2-1-1', 'Mais defesa'], '1-1-2': ['1-1-2', 'Mais ataque'] } };
+const LUG = { '1-2-1': [[50, 87], [50, 65], [18, 42], [82, 42], [50, 17]], '2-1-1': [[50, 87], [25, 64], [75, 64], [50, 41], [50, 17]], '1-1-2': [[50, 87], [50, 64], [50, 41], [24, 19], [76, 19]] };
+let pego = null;
+const opcoes = (k, atual) => `<fieldset><legend>${{ estilo: 'Estilo', postura: 'Postura', formacao: 'Formação' }[k]}</legend><div class="seg tres">${Object.entries(NOMES[k]).map(([v, [a, b]]) => `<button data-f="tat" data-k="${k}" data-v="${v}" aria-pressed="${atual === v}"><b>${a}</b><small>${b}</small></button>`).join('')}</div></fieldset>`;
+CASCA.escala = () => cab(convite()) + `<main class="escala"><div class="tit"><h1>Monte o time</h1><div id="e-seg"></div></div><section class="prancheta" id="e-quadra"></section><section class="tatica" id="e-tat"></section><section class="quadro" id="e-rivais"></section></main>`;
+PINTA.escala = () => {
+  const m = eu(), r = S.jogo.ps.filter(p => p.id !== S.eu);
+  poe('e-rivais', `<h2>Os rivais</h2><ul class="times">${r.map(p => `<li><button data-f="ver" data-id="${p.id}">${escudo(p)}<div><b>${esc(p.time)}</b><small>${p.pronto || p.bot || p.fora ? 'Pronto' : 'Escalando…'}</small></div></button></li>`).join('')}</ul>`);
+  if (!m) { $('#e-quadra').hidden = $('#e-tat').hidden = true; return; }
+  const e = m.esc, pos = D.FORM[e.formacao];
+  poe('e-quadra', `<svg class="qv" viewBox="0 0 200 260" preserveAspectRatio="none" aria-hidden="true"><rect width="200" height="260" fill="#1c55cf"/><path d="M50 256V250Q54 200 100 200Q146 200 150 250V256z" fill="#ff6b2c"/><g fill="none" stroke="#fff" stroke-width="2"><rect x="4" y="4" width="192" height="252"/><path d="M50 256V250Q54 200 100 200Q146 200 150 250V256M66 4A34 30 0 0 0 134 4"/></g></svg>` + e.vagas.map((id, i) => { const j = m.elenco.find(x => x.id === id), n = D.nota(j, pos[i]), [x, y] = LUG[e.formacao][i]; return `<button class="peca ${pego === i ? 'pego' : ''} ${n < j.ovr ? 'ruim' : ''}" style="left:${x}%;top:${y}%" data-f="peca" data-i="${i}">${camisa(D.kit(j.time), j.nome, j.ovr, j.pos === 'GOL')}<b>${esc(j.nome.split(' ')[0])}</b><small>${pos[i]}${n < j.ovr ? ` · rende ${n}` : ''}</small></button>`; }).join(''));
+  poe('e-tat', opcoes('formacao', e.formacao) + opcoes('estilo', e.estilo) + opcoes('postura', e.postura) + `<button class="b forte grande" data-f="pronto" ${m.pronto ? 'disabled' : ''}>${m.pronto ? 'Esperando os outros…' : 'Time pronto'}</button><p>Toque em dois jogadores para trocar de lugar.</p>`);
+};
+/* ---------- copa ---------- */
+CASCA.copa = () => cab(convite()) + `<main class="copa"><div class="tit"><h1 id="c-tit"></h1><span id="c-prox"></span></div><nav class="jogos" id="c-jogos"></nav><section class="tv"><div class="painelj" id="c-placar"></div><div class="arena" id="c-arena"></div><div id="c-pen"></div><div id="c-grito" aria-live="assertive"></div></section><section class="narra"><h2>Narração</h2><ol id="c-narra" aria-live="polite"></ol></section><section class="tatica" id="c-tat"></section><section class="quadro" id="c-tab"></section><section class="quadro" id="c-chave"></section><section class="quadro" id="c-art"></section></main>`;
+PINTA.copa = () => {
+  const c = S.jogo.c, da = c.ms.filter(m => m.rod === c.rod), m0 = da.find(m => [m.a, m.b].includes(S.eu)), mp = meuPen();
+  if (focoRod !== c.rod || !da.some(m => m.id === foco)) { focoRod = c.rod; foco = (m0 || da.find(m => m.nome === 'Final') || da[0]).id; marca = null; }
+  if (mp && foco !== mp.id) { foco = mp.id; marca = null; }
+  const m = da.find(x => x.id === foco), a = P(m.a), b = P(m.b);
+  poe('c-tit', m.nome === 'Disputa do bronze' ? m.nome : da[0].nome === 'Semifinal' ? 'Semifinais' : da[0].nome);
+  poe('c-jogos', da.length < 2 ? '' : da.map(x => `<button data-f="foco" data-id="${x.id}" aria-pressed="${x.id === foco}" class="${x.pen ? 'pen' : ''}">${escudo(P(x.a))}<b>${x.g[0]}<i>x</i>${x.g[1]}</b>${escudo(P(x.b))}<small>${x.nome === 'Final' ? 'Final' : x.nome === 'Disputa do bronze' ? 'Bronze' : ''} ${x.pen ? 'pênalti!' : x.st === 'fim' ? 'fim' : x.min + "'"}</small></button>`).join(''));
+  const disp = m.cob[0].length || (m.pen && m.pen.disputa), ser = l => `<span class="serie">${[...Array(Math.max(5, m.cob[l].length))].map((_, i) => `<i class="${m.cob[l][i] === 1 ? 'ok' : m.cob[l][i] === 0 ? 'no' : ''}"></i>`).join('')}</span>`;
+  const lado = (p, l) => `<div class="lado ${p.id === S.eu ? 'eu' : ''}">${escudo(p)}<b>${esc(p.time)}</b><small>${p.bot ? 'Robô' : esc(p.nome)}</small>${disp ? ser(l) : `<span class="fal">Faltas ${m.f[l] % 5}</span>`}</div>`;
+  poe('c-placar', lado(a, 0) + `<div class="meio">${led(m.g[0], 1)}<i>x</i>${led(m.g[1], 1)}<small>${m.st === 'fim' ? 'Fim de jogo' : disp ? 'Pênaltis' : m.min === 20 ? 'Intervalo' : (m.min <= 20 ? '1º tempo' : '2º tempo') + ` · ${m.min}'`}</small></div>` + lado(b, 1));
+  arena(m, a, b); penalti(m, a, b);
+  poe('c-narra', [...m.ev].reverse().map((e, i) => `<li class="${e.tipo} ${i ? '' : 'nova'}"><span>${e.min}'</span>${e.lado != null ? `<i style="background:${(e.lado ? b : a).cor}"></i>` : '<i></i>'}<p>${esc(e.txt)}</p></li>`).join(''));
+  const ult = m.ev[m.ev.length - 1];
+  if (marca === null) marca = ult ? ult.n : -1;
+  else if (ult && ult.n > marca) { const novos = m.ev.filter(e => e.n > marca), g = novos.find(e => e.tipo === 'gol') || ult; marca = ult.n; reage(g, m, a, b); }
+  const me = eu(), jogo = m0 && m0.st === 'vivo';
+  poe('c-tat', me && jogo ? `<h2>Sua tática <small>muda na hora</small></h2>` + opcoes('estilo', me.esc.estilo) + opcoes('postura', me.esc.postura) + opcoes('formacao', me.esc.formacao) : ''); $('#c-tat').hidden = !(me && jogo);
+  poe('c-tab', c.tabela ? `<h2>Classificação</h2>${tabela(c)}` : ''); $('#c-tab').hidden = !c.tabela;
+  chave(c); artilheiros(c);
+  const px = $('#c-prox'); if (!c.prox) poe(px, '');
+};
+const tabela = c => `<table><thead><tr><th></th><th>Time</th><th>P</th><th>J</th><th>V</th><th>SG</th><th>GP</th></tr></thead><tbody>${c.tabela.map((t, i) => { const p = P(t.id), q = i < (c.tabela.length === 3 ? 2 : 4); return `<tr class="${t.id === S.eu ? 'eu' : ''} ${q ? 'passa' : ''}"><td>${i + 1}</td><td><span>${escudo(p)}<b>${esc(p.time)}</b></span></td><td><b>${t.pts}</b></td><td>${t.j}</td><td>${t.v}</td><td>${t.gp - t.gc > 0 ? '+' : ''}${t.gp - t.gc}</td><td>${t.gp}</td></tr>`; }).join('')}</tbody></table>`;
+function chave(c) {
+  const ms = c.ms.filter(m => m.fase === 'mata'), n = S.jogo.ps.length;
+  if (!ms.length) { $('#c-chave').hidden = true; return; } $('#c-chave').hidden = false;
+  const lin = (m, l) => { const id = l ? m.b : m.a, p = P(id); return `<span class="${m.venc === id ? 'v' : m.venc ? 'x' : ''}">${escudo(p)}<b>${esc(p.time)}</b><em>${m.g[l]}${m.cob[0].length ? ` (${m.cob[l].reduce((s, x) => s + x, 0)})` : ''}</em></span>`; };
+  const fases = [['Quartas de final', 'Quartas'], ['Semifinal', 'Semifinais'], ['Final', 'Final'], ['Disputa do bronze', 'Bronze']].filter(([k]) => ms.some(m => m.nome === k) || (k === 'Final') || (k === 'Semifinal' && n > 4 && ms.some(m => m.nome === 'Quartas de final')));
+  poe('c-chave', `<h2>Mata-mata</h2><div class="chave">${fases.map(([k, t]) => { const q = ms.filter(m => m.nome === k); return `<div><h3>${t}</h3>${q.map(m => `<div class="cj">${lin(m, 0)}${lin(m, 1)}</div>`).join('') || '<div class="cj vago">A definir</div>'}</div>`; }).join('')}</div>`);
+}
+function artilheiros(c) { $('#c-art').hidden = !c.artilharia.length; poe('c-art', `<h2>Artilharia</h2><ol class="art">${c.artilharia.map(x => `<li>${escudo(P(x.de))}<b>${esc(x.nome)}</b><em>${x.n} ${x.n > 1 ? 'gols' : 'gol'}</em></li>`).join('')}</ol>`); }
+
+/* quadra animada: os lances da narracao movem a bola e os jogadores */
+const BASE = [[18, 100], [70, 100], [130, 45], [130, 155], [172, 100]];
+function arena(m, a, b) {
+  const el = $('#c-arena'), k = 'q' + m.id;
+  if (el.dataset.k !== k) { el.dataset.k = k; el.innerHTML = `<svg viewBox="0 0 400 200" role="img" aria-label="Quadra">${QUADRA}<path class="rede" d="M4 78H-4V122H4M396 78H404V122H396" fill="none" stroke="#fff" stroke-width="4"/>${[a, b].map((p, l) => BASE.map((_, i) => `<g class="pt" id="pt${l}${i}"><circle r="${i ? 8.5 : 9}" fill="${i ? p.cor : p.cor2}" stroke="${i ? p.cor2 : p.cor}" stroke-width="3"/></g>`).join('')).join('')}<g id="bola">${BOLA}</g></svg>`; el.dataset.n = ''; }
+  const e = m.ev[m.ev.length - 1], n = e ? e.n : 0; if (el.dataset.n === String(n)) return; el.dataset.n = n;
+  let h = n * 7919 + 13; const rnd = () => (h = (h * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff, r = v => (rnd() - .5) * v;
+  const lado = e ? e.lado : null, parado = !e || lado == null, av = parado ? 0 : { gol: 70, chance: 65, defesa: 60, escanteio: 75, falta: 35, penalti: 20 }[e.tipo] || 30;
+  const pos = [0, 1].map(l => BASE.map(([x, y], i) => { let X = x, Y = y; if (!parado) { const ataca = l === lado; X += i ? (ataca ? av * (.6 + i * .22) : -i * 14) : ataca ? 12 : 0; if (i) { X += r(36); Y += r(46); } else Y += r(24); } X = Math.max(14, Math.min(372, X)); Y = Math.max(16, Math.min(184, Y)); return [l ? 400 - X : X, Y]; }));
+  pos.forEach((t, l) => t.forEach(([x, y], i) => { $(`#pt${l}${i}`).style.transform = `translate(${x}px,${y}px)`; }));
+  let bx = 200, by = 100;
+  if (!parado) { const dir = x => lado ? 400 - x : x; [bx, by] = { gol: [dir(400), 100 + r(30)], chance: [dir(398), rnd() < .5 ? 62 : 138], defesa: [dir(374), 100 + r(40)], escanteio: [dir(394), rnd() < .5 ? 8 : 192], falta: [dir(235 + rnd() * 60), 50 + rnd() * 100] }[e.tipo] || [dir(328), 100]; }
+  $('#bola').style.transform = `translate(${bx}px,${by}px)`;
+}
+function reage(e, m, a, b) {
+  if (e.tipo === 'gol') { if (!e.pen) { Som.toca('chute'); setTimeout(() => Som.toca('gol'), 420); grito('GOOOL!', (e.lado ? b : a).cor, e.autor); } }
+  else if (e.tipo === 'fim') Som.toca('fimjogo'); else if (e.tipo === 'apito' || e.tipo === 'falta' || e.tipo === 'penalti') { Som.toca('apito'); if (e.tipo === 'penalti') grito('PÊNALTI!', '#ff6b2c'); }
+  else if (!e.pen) Som.toca('uh');
+}
+function grito(t, cor, sub) { const g = $('#c-grito'); if (!g) return; g._h = null; g.innerHTML = `<div style="--c:${cor}"><b>${t}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`; clearTimeout(grito.t); grito.t = setTimeout(() => { g.innerHTML = ''; }, 2300); }
+
+/* gol com cinco zonas */
+const Z = { se: [92, 62, 'Canto alto esquerdo'], sd: [308, 62, 'Canto alto direito'], ie: [92, 140, 'Canto baixo esquerdo'], id: [308, 140, 'Canto baixo direito'], meio: [200, 100, 'Meio'] };
+let penK = '';
+function penalti(m, a, b) {
+  const box = $('#c-pen'), k = m.pen; box.hidden = !k; $('#c-arena').hidden = !!k; if (!k) { penK = ''; box.innerHTML = ''; box._h = null; return; }
+  const T = P(k.bate), G = P(k.pega), bato = k.bate === S.eu, pego = k.pega === S.eu, meu = bato || pego, foi = k.foi.includes(S.eu), id = k.id;
+  if (penK !== id) {
+    penK = id; box._res = false;
+    box.innerHTML = `<svg viewBox="0 0 400 250" class="trave"><rect width="400" height="250" fill="#0a1a52"/><rect y="176" width="400" height="74" fill="#ff6b2c"/><path d="M0 178H400" stroke="#fff" stroke-width="4"/><g stroke="#fff" stroke-width="1" opacity=".35">${[...Array(15)].map((_, i) => `<path d="M${50 + i * 20 + 10} 26V176"/>`).join('')}${[...Array(8)].map((_, i) => `<path d="M46 ${40 + i * 18}H354"/>`).join('')}</g><path d="M42 178V24H358V178" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
+    <g id="zonas">${Object.entries(Z).map(([z, [x, y, n]]) => `<g class="zona" data-f="zona" data-z="${z}" tabindex="0" role="button" aria-label="${n}"><circle cx="${x}" cy="${y}" r="35"/><circle cx="${x}" cy="${y}" r="13" class="alvo"/></g>`).join('')}</g>
+    <g id="gk"><g stroke="#0a1a52" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M-8 20L-15 58M8 20L15 58" stroke-width="15"/><path d="M-8 20L-15 58M8 20L15 58" stroke="#fff" stroke-width="8"/><path d="M-15 -14L-46 -30M15 -14L46 -30" stroke-width="17"/><path d="M-15 -14L-46 -30M15 -14L46 -30" stroke="${G.cor}" stroke-width="10"/><path d="M-19 -22H19L15 24H-15z" fill="${G.cor}"/><circle cy="-38" r="14" fill="#e9b48a"/><path d="M-14 -40Q-13 -56 0 -55Q13 -56 14 -40Q0 -47 -14 -40z" fill="#2a1a14"/><circle cx="-49" cy="-32" r="9" fill="#fff"/><circle cx="49" cy="-32" r="9" fill="#fff"/></g></g>
+    <g id="pb"><g transform="scale(2)">${BOLA}</g></g></svg><div class="ptxt" id="p-txt"></div>`;
+    $('#p-txt')._h = null; if (meu) Som.toca('vez');
+  }
+  box.classList.toggle('escolhe', meu && !foi && !k.res);
+  for (const z of box.querySelectorAll('.zona')) { z.classList.toggle('minha', k.esc[S.eu] === z.dataset.z && !k.res); z.setAttribute('tabindex', meu && !foi && !k.res ? 0 : -1); }
+  const nomes = `<b>${esc(k.j)}</b> (${esc(T.time)}) contra <b>${esc(k.g)}</b> (${esc(G.time)})`;
+  poe('p-txt', k.res ? `<strong class="${k.res}">${{ gol: 'GOL!', defesa: 'DEFESA!', fora: 'PRA FORA!' }[k.res]}</strong><p>${nomes}</p>` : `<strong>${bato ? (foi ? 'Escolha feita!' : 'Onde você vai bater?') : pego ? (foi ? 'Escolha feita!' : 'Para onde o goleiro pula?') : 'Pênalti!'} <span id="p-seg"></span></strong><p>${nomes}</p>`);
+  if (k.res && !box._res) {
+    box._res = true; const [bx, by] = Z[k.esc[k.bate]], [gx, gy] = Z[k.esc[k.pega]], fora = k.res === 'fora', rapido = !A;
+    const X = fora ? (bx < 200 ? 20 : bx > 200 ? 380 : 200) : bx, Y = fora ? (bx === 200 ? 6 : by - 22) : by + (k.res === 'gol' && bx === gx && by === gy ? 26 : 0);
+    $('#pb').style.transform = `translate(${X}px,${Y}px) scale(.62) rotate(720deg)`; $('#gk').style.transform = `translate(${200 + (gx - 200) * .72}px,${gx === 200 ? 100 : gy + 6}px) rotate(${gx < 200 ? (gy < 100 ? -48 : -78) : gx > 200 ? (gy < 100 ? 48 : 78) : 0}deg)`;
+    if (!rapido) { Som.toca('chute'); setTimeout(() => Som.toca(k.res === 'gol' ? 'gol' : 'uh'), 450); }
+  }
+}
+/* ---------- podio ---------- */
+CASCA.fim = () => cab() + `<main class="fim"><h1 id="f-tit"></h1><section class="podio" id="f-podio"></section><section class="quadro" id="f-time"></section><section class="quadro" id="c-art"></section><section class="quadro" id="c-tab"></section><section class="quadro" id="c-chave"></section><div class="rodape" id="f-ir"></div></main>`;
+PINTA.fim = () => {
+  const c = S.jogo.c, [o, p, b] = c.podio, O = P(o), meu = c.podio.indexOf(S.eu);
+  poe('f-tit', meu === 0 ? 'O ouro é seu!' : meu > 0 ? `Você levou ${meu === 1 ? 'a prata' : 'o bronze'}!` : `${esc(O.time)} é ouro!`);
+  if (poe('f-podio', [[p, 1], [o, 0], [b, 2]].filter(x => x[0]).map(([id, i]) => { const t = P(id); return `<div class="deg d${i + 1}">${medalha(i)}${escudo(t)}<b>${esc(t.time)}</b><small>${t.bot ? 'Robô' : esc(t.nome)}</small><span>${i + 1}º</span></div>`; }).join('')) && A && A.jogo && A.jogo.fase === 'copa') { Som.toca('festa'); confete(); }
+  poe('f-time', `<h2>O time de ouro</h2><div class="figs">${O.esc.vagas.map(id => figurinha(O.elenco.find(j => j.id === id))).join('')}</div>`);
+  artilheiros(c); $('#c-tab').hidden = !c.tabela; poe('c-tab', c.tabela ? '<h2>Fase de grupos</h2>' + tabela(c) : ''); chave(c);
+  poe('f-ir', dono() ? '<button class="b forte grande" data-f="denovo">Jogar de novo</button>' : `<p>Esperando ${esc((S.gente.find(m => m.id === S.dono) || {}).nome || '')} abrir outra rodada</p>`);
+};
+
+/* ---------- relogio da tela ---------- */
+function bate() {
+  if (!S || !S.jogo) return; const g = S.jogo, t = relogio();
+  if (g.fase === 'leilao' && $('#l-barra')) {
+    const l = g.l, f = Math.max(0, l.fim - t), s = l.vendido ? 0 : Math.ceil(f / 1000), pct = l.vendido ? 0 : Math.min(1, f / l.dur);
+    $('#l-barra').style.transform = `scaleX(${pct})`; document.querySelector('.palco').classList.toggle('quente', !l.vendido && s <= 5);
+    poe('l-seg', led(s, 2) + '<small>segundos</small>');
+    const lid = l.lider && P(l.lider);
+    poe('l-fala', l.vendido ? (lid ? `Vendido para <b>${esc(lid.time)}</b> por ${l.lance}!` : 'Fica para a próxima.') : !lid ? (s <= 4 ? 'Ninguém? Última chance!' : 'Quem dá o primeiro lance?') : f > 5200 ? `Eu tenho <b>${l.lance}</b>! Quem dá mais?` : f > 3500 ? 'Dou-lhe uma…' : f > 1800 ? 'Dou-lhe duas…' : 'Dou-lhe três…');
+    if (s !== tiqueS && !l.vendido && s <= 5 && s > 0) Som.toca('tique'); tiqueS = s;
+  } else if (g.fase === 'escala') { const s = Math.max(0, Math.ceil((g.fim - t) / 1000)); poe('e-seg', led(s, 2)); if (s !== tiqueS && s <= 5 && s > 0) Som.toca('tique'); tiqueS = s; }
+  else if (g.fase === 'copa') {
+    const m = g.c.ms.find(x => x.id === foco), sg = $('#p-seg'); if (m && m.pen && !m.pen.res && sg) poe(sg, String(Math.max(0, Math.ceil((m.pen.fim - t) / 1000))));
+    if (g.c.prox) poe($('#c-prox'), g.c.ms.some(x => x.nome === 'Final' && x.rod === g.c.rod) ? 'Pódio em instantes' : `Próxima fase em ${Math.max(0, Math.ceil((g.c.prox - t) / 1000))}`);
+  }
+}
+setInterval(bate, 100);
+
+/* ---------- animacoes ---------- */
+const calmo = matchMedia('(prefers-reduced-motion:reduce)');
+function anima(e, c) { e.classList.remove(c); void e.offsetWidth; e.classList.add(c); }
+function voaMoedas(id) {
+  if (calmo.matches || document.hidden) return; const de = $('#l-lance'), para = id === S.eu ? $('#l-meu') : document.getElementById('r-' + id); if (!de || !para) return;
+  const a = para.getBoundingClientRect(), b = $('#l-fig').getBoundingClientRect();
+  for (let i = 0; i < 7; i++) { const c = document.createElement('i'); c.innerHTML = moeda; $('#voo').append(c); c.animate([{ transform: `translate(${a.x + a.width / 2}px,${a.y + 20}px) scale(.6)` }, { transform: `translate(${b.x + b.width / 2 + (i - 3) * 9}px,${b.y + b.height / 2 - 20}px) scale(1.1)`, offset: .8 }, { transform: `translate(${b.x + b.width / 2}px,${b.y + b.height / 2}px) scale(.3)`, opacity: 0 }], { duration: 750, delay: i * 55, easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'both' }).onfinish = () => c.remove(); }
+}
+function confete() {
+  if (calmo.matches) return;
+  for (let i = 0; i < 90; i++) { const c = document.createElement('i'); c.className = 'conf'; c.style.background = ['#ffce2e', '#ff6b2c', '#fff', '#22a45d', '#57a5ff'][i % 5]; $('#voo').append(c); const x = Math.random() * innerWidth; c.animate([{ transform: `translate(${x}px,-20px) rotate(0)` }, { transform: `translate(${x + (Math.random() - .5) * 200}px,${innerHeight + 30}px) rotate(${Math.random() * 1400}deg)` }], { duration: 2600 + Math.random() * 2600, delay: Math.random() * 1400, easing: 'cubic-bezier(.2,.4,.6,1)', fill: 'both' }).onfinish = () => c.remove(); }
+}
+
+/* ---------- janelas ---------- */
+const janela = (q, tit, html, cls = '') => { const d = $('#dlg'); d.dataset.q = q; d.className = cls; d.innerHTML = `<div class="dt"><h2 id="dlg-t">${tit}</h2><button class="red" data-f="fecha" aria-label="Fechar">${ico('x')}</button></div>${html}`; if (!d.open) d.showModal(); d.scrollTop = 0; };
+const COMO = `<ol class="como"><li><b>Leilão.</b> Cada técnico tem 100 moedas para montar um time de 5: um goleiro e quatro de linha. O número da camisa é a nota do jogador.</li><li><b>Lances.</b> Cada jogador fica 16 segundos na mesa e cada lance soma 3. O jogo guarda 1 moeda para cada vaga que falta. Moeda que sobra não vale nada.</li><li><b>Passar.</b> Se todo mundo passar, o martelo bate na hora.</li><li><b>Escalação.</b> 30 segundos para escolher formação, estilo e postura. Jogador fora de posição rende menos.</li><li><b>Estilos.</b> Contra-ataque vence pressão, pressão vence toque de bola, toque de bola vence contra-ataque.</li><li><b>Jogos.</b> Você pode mudar a tática com a bola rolando.</li><li><b>Pênalti.</b> Quem bate e quem defende escolhem um canto em segredo, em 10 segundos. Empate no mata-mata vai direto para os pênaltis.</li></ol>`;
+let ed = null;
+function abreLista() {
+  if (dono() && !S.jogo) return editor();
+  const times = [...new Set(lista.map(j => j.time))];
+  janela('lista', `Jogadores (${lista.length})`, times.map(t => `<section class="lt"><h3>${escudo(D.kit(t))}${esc(t)}</h3><div class="minis">${lista.filter(j => j.time === t).sort((a, b) => b.ovr - a.ovr).map(j => `<div>${mini(j)}<b>${esc(j.nome)}</b><small>${j.pos}${j.sec.length ? '/' + j.sec.join('/') : ''}</small></div>`).join('')}</div></section>`).join(''), 'larga');
+}
+function editor() {
+  ed = ed || lista.map(j => ({ ...j }));
+  const op = (v, vazio) => (vazio ? ['', ...D.POS.filter(p => p !== 'GOL')] : D.POS).map(p => `<option value="${p}" ${p === v ? 'selected' : ''}>${p || '—'}</option>`).join('');
+  janela('lista', `Jogadores (${ed.length})`, `<p>Mude nome, posição e nota, ou acrescente gente. Vale para esta sala e fica salvo neste aparelho.</p><div class="edt"><button class="b forte" data-f="edsalva">Salvar lista</button><button class="b" data-f="ednovo">${ico('mais')}Novo jogador</button><button class="b" data-f="edvolta">Lista original</button></div><datalist id="tt">${[...new Set(ed.map(j => j.time))].map(t => `<option value="${esc(t)}">`).join('')}</datalist><div class="ed">${ed.map((j, i) => `<div class="el" data-i="${i}"><input data-c="nome" aria-label="Nome" maxlength="22" value="${esc(j.nome)}" placeholder="Nome"><input data-c="time" aria-label="Time" list="tt" maxlength="18" value="${esc(j.time)}" placeholder="Time"><select data-c="pos" aria-label="Posição">${op(j.pos)}</select><select data-c="sec" aria-label="Segunda posição">${op(j.sec[0] || '', true)}</select><input data-c="ovr" aria-label="Nota" type="number" min="1" max="99" inputmode="numeric" value="${j.ovr}"><button class="red" data-f="edtira" aria-label="Remover ${esc(j.nome)}">${ico('x')}</button></div>`).join('')}</div>`, 'larga');
+}
+$('#dlg').addEventListener('input', e => { const l = e.target.closest('.el'), c = e.target.dataset.c; if (!l || !c) return; const j = ed[+l.dataset.i]; j[c] = c === 'ovr' ? +e.target.value : c === 'sec' ? (e.target.value ? [e.target.value] : []) : e.target.value; });
+$('#dlg').addEventListener('close', () => { ed = null; });
+$('#dlg').addEventListener('click', e => { if (e.target === $('#dlg')) $('#dlg').close(); });
+
+/* ---------- toques ---------- */
+const nome = () => { const v = $('#nome').value.trim(); if (!v) { aviso('Escreva seu nome.'); $('#nome').focus(); return null; } guarda.poe('nome', v); return v; };
+const chega = t => { const n = nome(); if (!n) return; const cod = $('#cod').value.trim(); if (t !== 'cria' && cod.length !== 5) { aviso('O código tem 5 letras.'); $('#cod').focus(); return; } criei = t === 'cria'; if (!ligado) return aviso('Conectando ao servidor. Tente de novo em instantes.'); tx({ t, nome: n, cod }); };
+const F = {
+  nada() {}, cria: () => chega('cria'), entra: () => chega($('#cod').value.trim() || document.activeElement !== $('#nome') ? 'entra' : 'cria'), assiste: () => chega('assiste'),
+  como: () => janela('como', 'Como jogar', COMO), fecha: () => $('#dlg').close(),
+  som() { Som.troca(); $('#bsom').innerHTML = ico(Som.ligado ? 'som' : 'mudo'); aviso(Som.ligado ? 'Som ligado' : 'Som desligado'); },
+  sair: () => janela('sair', 'Sair da sala?', `<p>${S.jogo && S.jogo.fase !== 'fim' && eu() ? 'Seu time continua no automático e você não volta para ele.' : 'Você pode entrar de novo pelo código.'}</p><div class="dois"><button class="b forte" data-f="saiu">Sair</button><button class="b" data-f="fecha">Ficar</button></div>`),
+  saiu() { $('#dlg').close(); tx({ t: 'sair' }); },
+  async convida() { const url = location.origin + '/?sala=' + S.cod; if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ title: 'Leilão Olimpíadas Jataí', text: `Entra na minha sala: ${S.cod}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } } try { await navigator.clipboard.writeText(url); aviso('Link copiado! Mande para os amigos.'); } catch { janela('elo', 'Link da sala', `<p>Copie e mande para os amigos:</p><input readonly value="${esc(url)}" onfocus="this.select()">`); } },
+  time: b => tx({ t: 'time', k: b.dataset.k }), papel: b => tx({ t: 'papel', ver: b.dataset.v === '1' }),
+  meutime: () => janela('meutime', 'Criar meu time', `<label for="mt">Nome do time</label><input id="mt" maxlength="16" placeholder="Ex.: Pé Quente"><fieldset><legend>Cor</legend><div class="cores">${D.CORES.map((c, i) => `<label><input type="radio" name="cor" value="${c}" ${i ? '' : 'checked'}><span style="background:${c}"></span></label>`).join('')}</div></fieldset><button class="b forte" data-f="mtok">Usar esse time</button>`),
+  mtok() { const n = $('#mt').value.trim(); if (!n) return aviso('Escreva o nome do seu time.'); tx({ t: 'time', nome: n, cor: $('[name=cor]:checked').value }); $('#dlg').close(); },
+  n: b => tx({ t: 'ajuste', n: S.n + +b.dataset.v }), formato: b => tx({ t: 'ajuste', formato: b.dataset.v }), comeca: () => tx({ t: 'comeca' }), denovo: () => tx({ t: 'denovo' }), lista: () => abreLista(),
+  ednovo() { ed.unshift({ nome: '', time: ed[0] ? ed[0].time : 'CBC', pos: 'ALA', sec: [], ovr: 80 }); editor(); $('.el input').focus(); },
+  edtira(b) { ed.splice(+b.closest('.el').dataset.i, 1); const y = $('#dlg').scrollTop; editor(); $('#dlg').scrollTop = y; },
+  edsalva() { const i = ed.findIndex(j => !j.nome.trim() || !j.time.trim() || !(j.ovr >= 1 && j.ovr <= 99)); if (i >= 0) { aviso('Falta nome, time ou nota de 1 a 99.'); document.querySelectorAll('.el')[i].querySelector('input').focus(); return; } guarda.poe('lista', ed); tx({ t: 'lista', lista: ed }); $('#dlg').close(); aviso('Lista salva.'); },
+  edvolta() { guarda.poe('lista', null); tx({ t: 'lista', lista: null }); $('#dlg').close(); aviso('Lista original de volta.'); },
+  lance(b) {
+    const l = S.jogo.l; if (b.getAttribute('aria-disabled') === 'true') { if (!l.vendido && l.lider === S.eu) aviso('O maior lance já é seu.'); else if (!l.vendido && !l.naoCabe && !l.passou.includes(S.eu)) aviso(`Seu limite neste jogador é ${l.teto}.`); return; }
+    const m = { t: 'lance', lote: l.n, mais: b.dataset.m === 'tudo' ? 'tudo' : +b.dataset.m, id: Date.now().toString(36) + '.' + ++nClique }; pend.set(m.id, m); if (pend.size > 40) pend.clear(); tx(m); anima(b, 'foi');
+  },
+  passa(b) { if (b.getAttribute('aria-disabled') !== 'true') tx({ t: 'passa', lote: S.jogo.l.n }); },
+  ver: b => { const p = P(b.dataset.id); janela('ver', esc(p.time), `<p>${p.bot ? 'Robô' : esc(p.nome)} · ${p.moedas} moedas</p><ul class="elenco">${elenco(p)}</ul>`); },
+  peca(b) { const i = +b.dataset.i, m = eu(); if (i === 0) return aviso('O goleiro fica no gol.'); if (pego === null) pego = i; else { if (pego !== i) { const v = [...m.esc.vagas]; [v[pego], v[i]] = [v[i], v[pego]]; tx({ t: 'escala', vagas: v }); } pego = null; } PINTA.escala(); },
+  tat: b => tx({ t: 'escala', [b.dataset.k]: b.dataset.v }), pronto: () => tx({ t: 'escala', pronto: true }),
+  foco(b) { foco = +b.dataset.id; marca = null; PINTA.copa(); },
+  zona(b) { const m = meuPen(); if (m && m.id === foco) tx({ t: 'zona', jogo: m.id, z: b.dataset.z }); },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b || b.disabled) return; e.preventDefault(); F[b.dataset.f](b); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.zona')) { e.preventDefault(); F.zona(e.target); } });
+document.addEventListener('submit', e => { e.preventDefault(); chega('entra'); });
+mostra(); liga();
