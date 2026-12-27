@@ -2,6 +2,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const { randomInt, randomUUID } = require('crypto');
 const { WebSocketServer } = require('ws');
 const { Jogo, D } = require('./game');
+const contas = require('./contas').abreContas();
 
 const PORT = process.env.PORT || 3000;
 const VEL = Number(process.env.VEL || 1); // relogio mais rapido, so nos testes
@@ -14,6 +15,11 @@ const MIME = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/saude') return res.end('ok');
+  if (url === '/podio') {
+    const sai = (st, o) => { res.writeHead(st, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+    if (!contas.ativo) return sai(200, { contas: false });
+    return void contas.podio().then(v => sai(200, v), e => { console.error('podio', e.message); sai(503, { contas: true, erro: true }); });
+  }
   const file = Object.hasOwn(FILES, url) && FILES[url];
   if (!file) { res.writeHead(404); return res.end(); }
   fs.readFile(path.join(__dirname, 'public', file), (e, b) => {
@@ -63,7 +69,7 @@ function envia(r) {
   const n = Math.max(r.n, tecnicos(r).length);
   const base = {
     t: 'sala', cod: r.cod, dono: r.dono, n, formato: Jogo.formato(n, r.formato), listaV: r.listaV, listaN: r.lista.length,
-    gente: r.gente.map(m => ({ id: m.id, nome: m.nome, ver: m.ver, on: !!m.ws })), vagas: rolando(r) ? null : vagas(r), falta: Jogo.falta(n, r.lista),
+    gente: r.gente.map(m => ({ id: m.id, nome: m.nome, ver: m.ver, on: !!m.ws })), vagas: rolando(r) ? null : vagas(r), contas: contas.ativo, vale: !!(r.jogo && valendo(r)), falta: Jogo.falta(n, r.lista),
   };
   for (const m of r.gente) if (m.ws) manda(m.ws, { ...base, eu: m.id, agora: agora(), vel: VEL, jogo: r.jogo ? r.jogo.visao(m.id) : null });
 }
@@ -81,14 +87,47 @@ function tira(r, id) {
   r.gente = r.gente.filter(m => m.id !== id);
   if (!r.gente.length) { clearTimeout(r.envio); salas.delete(r.cod); } else { marcaFora(r); sinc(r); }
 }
+function retoma(ws, s, eu) {
+  if (eu.ws) { eu.ws.sala = null; manda(eu.ws, { t: 'trocou' }); eu.ws.close(); }
+  eu.ws = ws; eu.caiu = null; ws.sala = s; ws.eu = eu;
+  manda(ws, { t: 'entrou', cod: s.cod, chave: eu.chave, ver: eu.ver, volta: true }); marcaFora(s); mandaLista(ws, s); sinc(s);
+}
 function entra(ws, r, nome, ver) {
-  const m = { id: randomUUID().slice(0, 8), chave: randomUUID(), nome, ver, time: null, ws };
+  const m = { conta: ws.quem ? ws.quem.id : null, id: randomUUID().slice(0, 8), chave: randomUUID(), nome, ver, time: null, ws };
   if (!ver) m.time = livre(r);
   r.gente.push(m); ws.sala = r; ws.eu = m;
   manda(ws, { t: 'entrou', cod: r.cod, chave: m.chave, ver }); mandaLista(ws, r); sinc(r);
 }
 
+/* Contas: quem entra na sala e a conta, nao a aba do navegador. */
+const LIMITE = 600000, tentou = new Map(); // tentativas de senha nos ultimos 10 min
+const demais = (k, max) => { const t = tentou.get(k); return !!t && Date.now() - t.em < LIMITE && t.n >= max; };
+const conta1 = k => { const t = tentou.get(k); if (t && Date.now() - t.em < LIMITE) t.n++; else tentou.set(k, { em: Date.now(), n: 1 }); };
+async function conta(ws, m) {
+  if (!contas.ativo) return manda(ws, { t: 'conta', nome: null });
+  if (m.t === 'ficha') { const c = typeof m.ficha === 'string' ? await contas.ficha(m.ficha) : null; ws.quem = c; return manda(ws, { t: 'conta', nome: c && c.nome }); }
+  if (m.t === 'deslogar') { if (ws.sala) return; ws.quem = null; if (typeof m.ficha === 'string') await contas.fecha(m.ficha); return manda(ws, { t: 'conta', nome: null }); }
+  if (ws.ocupada) return; ws.ocupada = true;
+  try {
+    const nome = limpa(m.nome, 14), ip = 'ip ' + ws.ip, kn = 'n ' + contas.chaveNome(nome);
+    if (!nome) return erro(ws, 'Escreva seu apelido.');
+    if (demais(ip, 60) || (!m.nova && demais(kn, 10))) return erro(ws, 'Muitas tentativas. Espere 10 minutos.');
+    const c = await (m.nova ? contas.cria(nome, m.senha) : contas.entra(nome, m.senha));
+    if (c.erro) { conta1(ip); if (c.senha) conta1(kn); return erro(ws, c.erro); }
+    if (m.nova) conta1(ip); ws.quem = { id: c.id, nome: c.nome }; manda(ws, { t: 'conta', nome: c.nome, ficha: c.ficha });
+  } finally { ws.ocupada = false; }
+}
+// Titulo so vale para o podio do dia quando pelo menos duas contas disputaram: ganhar so de robo nao conta.
+const valendo = r => contas.ativo && r.donos && new Set(r.donos.values()).size > 1;
+function guardaPodio(r) {
+  if (!valendo(r)) return;
+  const id = r.jogoId, d = contas.dia(), lista = r.jogo.c.podio.map((p, i) => ({ conta: r.donos.get(p), pos: i + 1 })).filter(x => x.conta);
+  const vai = n => contas.grava(id, d, lista).catch(e => { console.error('podio', e.message); if (n < 6) setTimeout(vai, 2000 * 2 ** n, n + 1); });
+  vai(0);
+}
+
 const ACOES = {
+  reage(r, me, m) { if (r.jogo && typeof m.q === 'string' && r.jogo.reage(me.id, m.q, agora())) sinc(r); },
   lance(r, me, m, ws) {
     if (!r.jogo || typeof m.id !== 'string' || m.id.length > 40) return;
     const e = r.jogo.lance(me.id, { lote: m.lote, mais: m.mais, id: me.id + m.id }, agora());
@@ -131,32 +170,34 @@ const ACOES = {
     if (me.id !== r.dono || rolando(r)) return;
     if (!tecnicos(r).length) return erro(ws, 'Alguém precisa ser técnico.');
     const times = vagas(r), f = Jogo.falta(times.length, r.lista); if (f) return erro(ws, f);
-    r.jogo = new Jogo({ times, jogadores: r.lista, formato: r.formato, agora: agora() }); marcaFora(r); sinc(r);
+    r.jogo = new Jogo({ times, jogadores: r.lista, formato: r.formato, agora: agora() });
+    r.jogoId = randomUUID(); r.donos = new Map(tecnicos(r).filter(x => x.conta).map(x => [x.id, x.conta])); marcaFora(r); sinc(r);
   },
   denovo(r, me) { if (me.id === r.dono && r.jogo && !rolando(r)) { r.jogo = null; sinc(r); } },
   sair(r, me, m, ws) { ws.sala = ws.eu = null; manda(ws, { t: 'fora' }); tira(r, me.id); },
 };
 
-wss.on('connection', ws => {
-  ws.vivo = true; ws.conta = 0;
+wss.on('connection', (ws, req) => {
+  ws.vivo = true; ws.conta = 0; ws.quem = null; ws.ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
+  manda(ws, { t: 'oi', contas: contas.ativo });
   ws.on('pong', () => { ws.vivo = true; });
   ws.on('error', () => {});
   ws.on('message', raw => {
     if (++ws.conta > 300) return ws.close(); // zerado a cada 10 s
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object' || m.t === 'ping') return;
+    if (m.t === 'conta' || m.t === 'ficha' || m.t === 'deslogar') return void conta(ws, m).catch(e => { console.error('conta', e.message); erro(ws, 'Não consegui abrir as contas agora. Tente de novo em instantes.'); if (m.t === 'ficha') manda(ws, { t: 'conta', nome: null, tente: true }); });
     const r = ws.sala;
     if (r) { if (Object.hasOwn(ACOES, m.t)) ACOES[m.t](r, ws.eu, m, ws); return; }
     const cod = String(m.cod || '').toUpperCase();
     if (m.t === 'volta') {
       const s = salas.get(cod), eu = s && s.gente.find(x => x.chave === m.chave);
       if (!eu) return manda(ws, { t: 'fora' });
-      if (eu.ws) { eu.ws.sala = null; manda(eu.ws, { t: 'trocou' }); eu.ws.close(); }
-      eu.ws = ws; eu.caiu = null; ws.sala = s; ws.eu = eu;
-      marcaFora(s); mandaLista(ws, s); return sinc(s);
+      return retoma(ws, s, eu);
     }
     if (!['cria', 'entra', 'assiste'].includes(m.t)) return;
-    const nome = limpa(m.nome, 14); if (!nome) return erro(ws, 'Escreva seu nome.');
+    if (contas.ativo && !ws.quem) return manda(ws, { t: 'erro', msg: 'Entre na sua conta para jogar.', login: true });
+    const nome = ws.quem ? ws.quem.nome : limpa(m.nome, 14); if (!nome) return erro(ws, 'Escreva seu nome.');
     if (m.t === 'cria') {
       if (salas.size >= 300) return erro(ws, 'Servidor cheio. Tente mais tarde.');
       const s = { cod: codigo(), gente: [], n: 4, formato: 'mata', lista: D.JOGADORES, listaV: 0, contaLista: 0, jogo: null };
@@ -164,6 +205,8 @@ wss.on('connection', ws => {
     }
     const s = salas.get(cod);
     if (!s) return erro(ws, 'Sala não encontrada. Confira o código.');
+    const meu = ws.quem && s.gente.find(x => x.conta === ws.quem.id);
+    if (meu) return retoma(ws, s, meu); // a mesma conta volta para o mesmo lugar, ate de outro aparelho
     if (s.gente.some(x => x.nome.toLowerCase() === nome.toLowerCase())) return erro(ws, 'Já tem alguém com esse nome na sala.');
     const ver = m.t === 'assiste' || !!rolando(s) || tecnicos(s).length >= MAX; // jogo rolando: entra na torcida
     if (ver && s.gente.filter(x => x.ver).length >= VERMAX) return erro(ws, 'A torcida está lotada.');
@@ -179,12 +222,13 @@ wss.on('connection', ws => {
 
 setInterval(() => {
   for (const r of salas.values()) if (rolando(r)) {
-    try { if (r.jogo.tique(agora())) sinc(r); }
+    try { if (r.jogo.tique(agora())) { if (r.jogo.fase === 'fim') guardaPodio(r); sinc(r); } }
     catch (e) { console.error('sala', r.cod, e); r.jogo = null; sinc(r); } // uma sala com defeito nao derruba as outras
   }
 }, 100 / Math.min(VEL, 10));
 setInterval(() => { for (const r of salas.values()) if (rolando(r) && marcaFora(r)) sinc(r); }, 2000 / VEL).unref();
 setInterval(() => { for (const ws of wss.clients) ws.conta = 0; }, 10000).unref();
+setInterval(() => { for (const [k, t] of tentou) if (Date.now() - t.em > LIMITE) tentou.delete(k); }, 60000).unref();
 setInterval(() => {
   for (const ws of wss.clients) { if (!ws.vivo) { ws.terminate(); continue; } ws.vivo = false; ws.ping(); }
   // Fora da partida, 2 min sem conexao libera o lugar; durante ela, 10 min.

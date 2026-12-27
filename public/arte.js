@@ -48,8 +48,23 @@ const I = {
   mudo: '<path d="M4 9.500V14.500H8L13 19V5L8 9.500zM16.500 9.500L21.500 14.500M21.500 9.500L16.500 14.500"/>',
   sair: '<path d="M10 4H5V20H10M9 12H21M17 8L21 12L17 16"/>',
   x: '<path d="M5 5L19 19M19 5L5 19"/>', mais: '<path d="M12 4V20M4 12H20"/>', menos: '<path d="M4 12H20"/>',
+  trofeu: '<path d="M7 4H17V10Q17 15 12 15Q7 15 7 10zM7 6H3.500Q3.500 11 7.500 11.500M17 6H20.500Q20.500 11 16.500 11.500M12 15V19M8 20.500H16"/>',
   certo: '<path d="M4 13L10 19L20 6"/>', gente: '<circle cx="9" cy="8" r="4"/><path d="M2 20Q2 14 9 14Q16 14 16 20M16 4.500Q20 5 20 8.500Q20 12 16.500 12M18.500 14.500Q22 16 22 20"/>',
 };
 const ico = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
 // quadra deitada 400x200
 const QUADRA = '<rect width="400" height="200" fill="#1c55cf"/><path d="M4 48H8Q72 52 72 100Q72 148 8 152H4zM396 48H392Q328 52 328 100Q328 148 392 152H396z" fill="#ff6b2c"/><g fill="none" stroke="#fff" stroke-width="2.500"><rect x="4" y="4" width="392" height="192"/><path d="M200 4V196M4 48H8Q72 52 72 100Q72 148 8 152H4M396 48H392Q328 52 328 100Q328 148 392 152H396"/><circle cx="200" cy="100" r="34"/></g><g fill="#fff"><circle cx="200" cy="100" r="3.500"/><circle cx="72" cy="100" r="2.500"/><circle cx="328" cy="100" r="2.500"/></g>';
+
+// carinhas das reacoes do leilao
+const ROSTO = (() => {
+  const t = 'stroke="#0a1a52" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"', cara = (cor, x) => `<circle cx="24" cy="25" r="19" fill="${cor}" ${t}/>${x}`, olhos = (y = 22) => `<g fill="#0a1a52"><circle cx="17" cy="${y}" r="2.600"/><circle cx="31" cy="${y}" r="2.600"/></g>`;
+  return {
+    rindo: cara('#ffce2e', `<path d="M12.500 22Q16 17.500 19.500 22M28.500 22Q32 17.500 35.500 22" fill="none" ${t}/><path d="M13 27H35Q34 38 24 38Q14 38 13 27z" fill="#a3230a" ${t}/><path d="M16.500 28.500H31.500V31H16.500z" fill="#fff"/><path d="M9.500 23Q4 28 7 31Q10.500 32 11 26zM38.500 23Q44 28 41 31Q37.500 32 37 26z" fill="#57a5ff" stroke="#0a1a52" stroke-width="1.500"/>`),
+    palhaco: `<g fill="#ff6b2c" ${t}><circle cx="7.500" cy="17" r="6.500"/><circle cx="40.500" cy="17" r="6.500"/><circle cx="6" cy="27" r="5"/><circle cx="42" cy="27" r="5"/></g>` + cara('#fff6e6', `<path d="M17 14V26M31 14V26" stroke="#57a5ff" stroke-width="4" stroke-linecap="round"/>${olhos(20)}<path d="M12 29Q24 43 36 29Q24 34 12 29z" fill="#e0344a" ${t}/><circle cx="24" cy="26" r="5" fill="#e0344a" ${t}/><path d="M18 7L24 -1L30 7z" fill="#22a45d" ${t}/>`),
+    bravo: cara('#ff6b3d', `<path d="M11 16L20 20.500M37 16L28 20.500" ${t} stroke-width="3.600"/>${olhos(24)}<path d="M15 35Q24 27.500 33 35z" fill="#fff" ${t}/><path d="M7 9Q5 5 9 2M41 9Q43 5 39 2" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`),
+    triste: cara('#ffce2e', `<path d="M12 17Q15 14.500 19 15.500M36 17Q33 14.500 29 15.500" fill="none" ${t}/>${olhos(22)}<path d="M17 35Q24 28.500 31 35" fill="none" ${t}/><path d="M14 26V40Q17 43 20 40V26zM28 26V40Q31 43 34 40V26z" fill="#57a5ff" stroke="#0a1a52" stroke-width="1.500"/>`),
+    boa: cara('#ffce2e', `<path d="M16.500 14L18.500 18.500L23 19L19.500 22L20.500 26.500L16.500 24L12.500 26.500L13.500 22L10 19L14.500 18.500zM31.500 14L33.500 18.500L38 19L34.500 22L35.500 26.500L31.500 24L27.500 26.500L28.500 22L25 19L29.500 18.500z" fill="#ff6b2c" stroke="#0a1a52" stroke-width="1.600" stroke-linejoin="round"/><path d="M15 30Q24 40 33 30z" fill="#a3230a" ${t}/>`),
+    frio: cara('#8fd0ff', `<path d="M9 18H39L37 24Q31 28 27 23L24 20.500L21 23Q17 28 11 24z" fill="#0a1a52" ${t}/><path d="M13 20L17 20" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M17 33H27Q31 33 32 30" fill="none" ${t}/>`),
+  };
+})();
+const rosto = q => `<svg class="rosto" viewBox="0 -3 48 50" aria-hidden="true">${ROSTO[q]}</svg>`;

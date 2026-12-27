@@ -2,7 +2,7 @@
 const D = require('./public/dados.js');
 const FRASES = require('./narra.js');
 const LOTE = 16000, MAIS = 3000, VENDIDO = 2800, ESCALA = 30000, CHUTE = 10000, VOO = 1150, REVELA = 2700;
-const RITMO = { grupo: 2200, mata: 3200 }, INTERVALO = 6000, ENTRE = 7000;
+const RITMO = { grupo: 2200, mata: 3200 }, INTERVALO = 6000, ENTRE = 7000, CALMA = 2500;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 class Jogo {
@@ -13,7 +13,7 @@ class Jogo {
     this.ps = times.map(t => ({ ...t, fora: false, moedas: D.MOEDAS, elenco: [], pronto: false, esc: { formacao: '1-2-1', estilo: 'toque', postura: 'equilibrada', vagas: [] } }));
     this.formato = Jogo.formato(times.length, formato);
     this.fase = 'leilao'; this.ev = 0;
-    this.l = { fila: this.mistura(this.js.map(j => j.id)), i: -1, n: 0, hist: [], volta: 1 };
+    this.reacoes = []; this.l = { fila: this.mistura(this.js.map(j => j.id)), i: -1, n: 0, hist: [], volta: 1 };
     this.proximo(agora);
   }
   static formato(n, pedido) { return n === 2 || ((n === 4 || n === 8) && pedido === 'mata') ? 'mata' : 'grupo'; }
@@ -122,6 +122,28 @@ class Jogo {
     if (p) { p.moedas -= l.lance; p.elenco.push({ ...l.j, preco: l.lance }); }
     l.hist.push({ nome: l.j.nome, quem: p ? p.id : null, preco: p ? l.lance : 0 });
     l.prox = agora + VENDIDO;
+    if (p) { l.ultima = { nome: l.j.nome, preco: l.lance, quem: p.id }; this.provoca(p, agora); }
+  }
+
+  /* ---------- reacoes ---------- */
+  reage(pid, q, agora) { // zoar, reclamar ou elogiar a ultima compra
+    const p = this.p(pid), u = this.l.ultima;
+    if (this.fase !== 'leilao' || !p || !Object.hasOwn(FRASES.reacoes, q) || agora < (p.calado || 0)) return false;
+    p.calado = agora + CALMA;
+    const txt = this.pega(FRASES.reacoes[q][!u ? 'geral' : u.quem === pid ? 'dono' : 'outro'])
+      .replace(/\{(\w)\}/g, (_, x) => ({ j: u.nome, v: u.preco, m: u.preco === 1 ? 'moeda' : 'moedas', t: this.p(u.quem).time }[x]));
+    this.reacoes.push({ n: ++this.ev, em: agora, de: pid, para: u && u.quem !== pid ? u.quem : null, q, txt });
+    if (this.reacoes.length > 6) this.reacoes.shift();
+    // um robo zoado as vezes responde
+    if (!p.bot && u && u.quem !== pid && this.p(u.quem).bot && q !== 'boa' && this.r() < .4) this.deixa = { em: agora + 900 + this.r() * 900, pid: u.quem, q: this.pega(['frio', 'rindo', 'palhaco']) };
+    return true;
+  }
+  provoca(dono, agora) { // de vez em quando um robo comenta a compra
+    const l = this.l, justo = D.MOEDAS / D.ELENCO * clamp(.3 + (l.j.ovr - 78) * .125, .12, 1.8), x = l.lance / justo;
+    const robos = this.ps.filter(p => p.bot && p !== dono); if (!robos.length || this.r() > .35) return;
+    const queria = robos.filter(p => l.vale[p.id] > l.lance * .6);
+    const q = x > 1.45 ? this.pega(['rindo', 'palhaco']) : queria.length ? this.pega(['bravo', 'triste', 'frio']) : x < .6 && l.lance > 1 ? 'boa' : null;
+    if (q) this.deixa = { em: agora + 700 + this.r() * 1300, pid: this.pega(['bravo', 'triste', 'frio'].includes(q) ? queria : robos).id, q };
   }
 
   /* ---------- escalacao ---------- */
@@ -184,9 +206,11 @@ class Jogo {
   apita(agora) {
     for (const m of this.c.ms) if (m.rod === this.c.rod) {
       m.st = 'vivo'; m.prox = agora + 2500;
-      // 10% de chance de ter penalti; se teve, mais 10% de ter outro, e assim por diante. Mais provavel para quem ataca melhor
+      // tiro livre: 15% de chance por partida, tambem podendo repetir, fora os da quinta falta
+      // penalti: 10% de chance de ter; se teve, mais 10% de ter outro, e assim por diante. Mais provavel para quem ataca melhor
       const [x, y] = this.poder(m), vagas = this.mistura([3, 5, 7, 9, 11, 15, 17, 19, 21]); m.planoPen = [];
       while (vagas.length && this.r() < .1) m.planoPen.push({ em: vagas.pop(), lado: this.r() < clamp(.5 + (x - y) / 40, .15, .85) ? 0 : 1 });
+      m.planoLivre = []; while (vagas.length && this.r() < .15) m.planoLivre.push({ em: vagas.pop(), lado: this.r() < clamp(.5 + (x - y) / 45, .25, .75) ? 0 : 1 });
     }
     this.c.prox = null;
   }
@@ -219,6 +243,8 @@ class Jogo {
     m.min = i < 12 ? Math.round(i * 20 / 12) : Math.min(40, 20 + Math.round((i - 12) * 20 / 12));
     const plano = m.planoPen.find(q => q.em === i);
     if (plano) { const l = plano.lado; this.fala(m, 'penalti', `PÊNALTI para o ${this.p(l ? m.b : m.a).time}!`, l); return this.chute(m, l, agora, false); }
+    const falta = m.planoLivre.find(q => q.em === i);
+    if (falta) { m.f[1 - falta.lado]++; this.narra(m, 'livre', falta.lado, { fim: ` TIRO LIVRE para o ${this.p(falta.lado ? m.b : m.a).time}!` }); return this.chute(m, falta.lado, agora, false, true); }
     const [x, y] = this.poder(m), lado = this.r() < clamp(.5 + (x - y) / 45, .25, .75) ? 0 : 1, dif = lado ? y : x;
     const gol = clamp(.2 + dif / 100, .09, .34), s = this.r();
     if (s < gol) { m.g[lado]++; return this.narra(m, 'gol', lado); }
@@ -227,37 +253,40 @@ class Jogo {
     if (s < gol + .56) return this.narra(m, 'escanteio', lado);
     const f = ++m.f[1 - lado];
     if (f % 5) return this.narra(m, 'falta', lado, { fim: f % 5 === 4 ? ' Na próxima, tem tiro livre!' : '' });
-    if (this.r() < .45) { m.g[lado]++; this.fala(m, 'falta', `QUINTA FALTA! Tiro livre de 6 metros para o ${this.p(lado ? m.b : m.a).time}…`, lado); return this.narra(m, 'gol', lado); }
-    this.fala(m, 'defesa', `QUINTA FALTA! Tiro livre de 6 metros para o ${this.p(lado ? m.b : m.a).time}, e o goleiro pega!`, lado);
+    this.fala(m, 'livre', `QUINTA FALTA! TIRO LIVRE para o ${this.p(lado ? m.b : m.a).time}!`, lado); this.chute(m, lado, agora, false, true);
   }
   fim(m, venc, txt) { m.st = 'fim'; m.venc = venc; m.pen = null; this.fala(m, 'fim', txt, null); }
 
-  /* ---------- penaltis ---------- */
-  chute(m, lado, agora, disputa) {
+  /* ---------- penaltis e tiros livres ---------- */
+  // no tiro livre sao so tres lados e ainda tem a barreira
+  cantos(k) { return k.livre ? D.LADOS : D.ZONAS; }
+  chute(m, lado, agora, disputa, livre = false) {
     const T = this.p(lado ? m.b : m.a), G = this.p(lado ? m.a : m.b), pos = D.FORM[T.esc.formacao];
     const ordem = T.esc.vagas.map((id, i) => ({ j: T.elenco.find(x => x.id === id), n: D.nota(T.elenco.find(x => x.id === id), pos[i]) })).slice(1).sort((a, b) => b.n - a.n);
     const c = ordem[disputa ? m.cob[lado].length % ordem.length : 0], g = G.elenco.find(j => j.id === G.esc.vagas[0]);
-    m.pen = { id: ++this.ev, disputa, lado, bate: T.id, pega: G.id, j: c.j, nota: c.n, g, esc: {}, fim: agora + CHUTE, vai: false, res: null };
-    for (const p of [T, G]) if (this.auto(p)) m.pen.esc[p.id] = this.pega(D.ZONAS);
+    m.pen = { id: ++this.ev, disputa, livre, barra: false, lado, bate: T.id, pega: G.id, j: c.j, nota: c.n, g, esc: {}, fim: agora + CHUTE, vai: false, res: null };
+    for (const p of [T, G]) if (this.auto(p)) m.pen.esc[p.id] = this.pega(this.cantos(m.pen));
     m.prox = m.pen.fim; if (Object.keys(m.pen.esc).length === 2) m.prox = agora + 2200;
   }
   zona(pid, mid, z, agora) {
     const m = this.fase === 'copa' && this.c.ms.find(x => x.id === mid), k = m && m.pen;
-    if (!k || k.vai || agora >= k.fim || !D.ZONAS.includes(z) || (pid !== k.bate && pid !== k.pega) || k.esc[pid]) return false;
+    if (!k || k.vai || agora >= k.fim || !this.cantos(k).includes(z) || (pid !== k.bate && pid !== k.pega) || k.esc[pid]) return false;
     k.esc[pid] = z; if (Object.keys(k.esc).length === 2) m.prox = Math.min(m.prox, agora + 600);
     return true;
   }
   passoPen(m, agora) {
     const k = m.pen, T = this.p(k.bate), G = this.p(k.pega);
     if (!k.vai) { // as escolhas aparecem e a bola parte; o placar so muda quando ela chega. Quem nao escolheu vai em qualquer canto
-      k.esc[k.bate] ||= this.pega(D.ZONAS); k.esc[k.pega] ||= this.pega(D.ZONAS);
+      k.esc[k.bate] ||= this.pega(this.cantos(k)); k.esc[k.pega] ||= this.pega(this.cantos(k));
+      // a barreira pega de 8% a 32% dos chutes que enganaram o goleiro: quem tem nota maior erra menos
+      k.barra = k.livre && k.esc[k.bate] !== k.esc[k.pega] && this.r() < clamp(.2 - (k.nota - 82) * .015, .08, .32);
       k.vai = true; m.prox = agora + VOO; return;
     }
     if (!k.res) { // nao existe chute para fora: so nao e gol se o goleiro pular no mesmo canto
-      const gol = k.esc[k.bate] !== k.esc[k.pega]; k.res = gol ? 'gol' : 'defesa';
+      const gol = k.esc[k.bate] !== k.esc[k.pega] && !k.barra; k.res = gol ? 'gol' : k.barra ? 'barreira' : 'defesa';
       if (k.disputa) m.cob[k.lado].push(gol ? 1 : 0); else if (gol) m.g[k.lado]++;
       const [x, y] = this.pens(m), placar = k.disputa ? ` Pênaltis: ${x} a ${y}.` : '';
-      this.fala(m, gol ? 'gol' : 'defesa', (gol ? `GOL! ${k.j.nome} converte para o ${T.time}!` : `DEFENDEU ${k.g.nome}! Pegou a cobrança de ${k.j.nome}.`) + placar, k.lado, gol && !k.disputa ? { autor: k.j.nome, de: T.id, jid: k.j.id, pen: 1 } : { pen: 1 });
+      this.fala(m, gol ? 'gol' : 'defesa', (gol ? (k.livre ? `GOL! ${k.j.nome} passa pela barreira e marca para o ${T.time}!` : `GOL! ${k.j.nome} converte para o ${T.time}!`) : k.barra ? `NA BARREIRA! ${k.j.nome} bate e a bola não passa.` : `DEFENDEU ${k.g.nome}! Pegou a cobrança de ${k.j.nome}.`) + placar, k.lado, gol && !k.disputa ? { autor: k.j.nome, de: T.id, jid: k.j.id, pen: 1 } : { pen: 1 });
       m.prox = agora + REVELA; return;
     }
     m.pen = null;
@@ -310,10 +339,11 @@ class Jogo {
   tique(agora) {
     let mudou = false;
     if (this.fase === 'leilao') {
-      const l = this.l;
+      const l = this.l, d = this.deixa;
+      if (d && agora >= d.em) { this.deixa = null; if (this.reage(d.pid, d.q, agora)) mudou = true; }
       if (l.prox) { if (agora >= l.prox) { this.proximo(agora); mudou = true; } }
       else if (agora >= l.fim) { this.martelo(agora); mudou = true; }
-      else mudou = this.robos(agora);
+      else if (this.robos(agora)) mudou = true;
     } else if (this.fase === 'escala') {
       if (agora >= this.fimEscala || this.ps.every(p => p.pronto || this.auto(p))) { this.iniciaCopa(agora); mudou = true; }
     } else if (this.fase === 'copa') {
@@ -336,7 +366,7 @@ class Jogo {
     }) };
     if (this.fase === 'leilao') {
       const l = this.l, eu = this.p(pid);
-      v.l = { n: l.n, j: l.j, lance: l.lance, lider: l.lider, fim: l.fim, dur: l.dur, vendido: !!l.prox, passou: [...l.passou], hist: l.hist.slice(-12), total: this.js.length, repesca: l.volta > 1, teto: eu ? this.teto(eu) : 0, naoCabe: eu ? this.cabe(eu, l.j) : null };
+      v.l = { n: l.n, j: l.j, lance: l.lance, lider: l.lider, fim: l.fim, dur: l.dur, vendido: !!l.prox, passou: [...l.passou], hist: l.hist.slice(-12), total: this.js.length, repesca: l.volta > 1, teto: eu ? this.teto(eu) : 0, naoCabe: eu ? this.cabe(eu, l.j) : null, ultima: l.ultima || null, reacoes: this.reacoes };
     }
     if (this.fase === 'escala') v.fim = this.fimEscala;
     if (this.fase === 'copa' || this.fase === 'fim') {
@@ -345,7 +375,7 @@ class Jogo {
         ms: c.ms.map(m => {
           const o = { id: m.id, a: m.a, b: m.b, rod: m.rod, fase: m.fase, nome: m.nome, st: m.st, g: m.g, f: m.f, min: m.min, venc: m.venc, cob: m.cob };
           if (m.rod === c.rod) o.ev = m.ev.slice(-30);
-          if (m.pen) { const k = m.pen; o.pen = { id: k.id, disputa: k.disputa, lado: k.lado, bate: k.bate, pega: k.pega, j: k.j.nome, g: k.g.nome, nota: k.j.ovr, fim: k.fim, vai: k.vai, res: k.res, n: m.cob[0].length + m.cob[1].length, foi: Object.keys(k.esc), esc: k.vai ? k.esc : pid in k.esc ? { [pid]: k.esc[pid] } : {} }; }
+          if (m.pen) { const k = m.pen; o.pen = { id: k.id, disputa: k.disputa, livre: k.livre, barra: k.vai && k.barra, lado: k.lado, bate: k.bate, pega: k.pega, j: k.j.nome, g: k.g.nome, nota: k.j.ovr, fim: k.fim, vai: k.vai, res: k.res, n: m.cob[0].length + m.cob[1].length, foi: Object.keys(k.esc), esc: k.vai ? k.esc : pid in k.esc ? { [pid]: k.esc[pid] } : {} }; }
           return o;
         }) };
     }
