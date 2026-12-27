@@ -56,7 +56,7 @@ function lerLista(l) {
     if (!j || typeof j !== 'object') return null;
     const nome = limpa(j.nome, 22), time = limpa(j.time, 18), ovr = Math.round(Number(j.ovr));
     if (!nome || !time || !(ovr >= 1 && ovr <= 99) || !D.POS.includes(j.pos)) return null;
-    out.push({ nome, time, pos: j.pos, sec: [...new Set(Array.isArray(j.sec) ? j.sec : [])].filter(s => D.POS.includes(s) && s !== 'GOL' && s !== j.pos && j.pos !== 'GOL'), ovr });
+    out.push({ nome, time, pos: j.pos, sec: [...new Set(Array.isArray(j.sec) ? j.sec : [])].filter(s => D.POS.includes(s) && s !== 'GOL' && s !== j.pos && j.pos !== 'GOL'), cheio: j.cheio === true, ovr });
   }
   return out;
 }

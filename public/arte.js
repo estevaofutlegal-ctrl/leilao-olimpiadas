@@ -29,7 +29,7 @@ function camisa(t, nome, num, gol) {
 const NIVEL = o => o >= 88 ? 'ouro' : o >= 85 ? 'prata' : 'bronze';
 function figurinha(j, cls = '') {
   const t = DADOS.kit(j.time);
-  return `<article class="fig ${NIVEL(j.ovr)} ${cls}" style="--c:${t.cor};--c2:${t.cor2}"><div class="fig-in"><span class="fig-pos">${j.pos}</span>${escudo(t)}${camisa(t, j.nome, j.ovr, j.pos === 'GOL')}<div class="fig-nome"><b>${esc(j.nome)}</b><small>${esc(j.time)}${j.sec.length ? ' · também ' + j.sec.join(' e ').toLowerCase() : ''}</small></div></div></article>`;
+  return `<article class="fig ${NIVEL(j.ovr)} ${cls}" style="--c:${t.cor};--c2:${t.cor2}"><div class="fig-in"><span class="fig-pos">${j.pos}</span>${escudo(t)}${camisa(t, j.nome, j.ovr, j.pos === 'GOL')}<div class="fig-nome"><b style="--k:${Math.min(1, 10.5 / j.nome.length).toFixed(2)}">${esc(j.nome)}</b><small>${esc(j.time)}${j.sec.length ? ' · também ' + j.sec.join(' e ').toLowerCase() : ''}</small></div></div></article>`;
 }
 const mini = (j, cls = '') => `<span class="mini ${cls}" title="${esc(j.nome)}">${camisa(DADOS.kit(j.time), j.nome, j.ovr, j.pos === 'GOL')}</span>`;
 // placar luminoso de sete segmentos

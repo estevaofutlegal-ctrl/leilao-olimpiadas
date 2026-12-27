@@ -26,6 +26,11 @@ const ate = (g, t0, f, max = 3e7) => { let t = t0; while (!f() && t < max) { t +
   p.elenco = g.js.filter(j => j.pos === 'ALA').slice(0, 4); assert.match(g.cabe(p, ala), /goleiro/); assert.equal(g.cabe(p, gol), null);
   p.elenco = [gol]; assert.match(g.cabe(p, gol), /já tem/);
 }
+{ // segunda posicao: 3 a menos, ou a mesma nota para quem rende igual
+  const j = n => D.JOGADORES.find(x => x.nome === n);
+  assert.equal(D.nota(j('Piro'), 'FIXO'), 89); assert.equal(D.nota(j('Piro'), 'PIVÔ'), 89); assert.equal(D.nota(j('Robinho'), 'ALA'), 88); assert.equal(D.nota(j('Robinho'), 'PIVÔ'), 76);
+  assert.equal(D.nota(j('Latão'), 'ALA'), 80); assert.equal(j('Beicin').ovr, 88); assert.equal(j('Paulinho Fofinho').time, 'Êxito'); assert.equal(j('Paulinho Fofinho').ovr, 50);
+}
 { // penaltis
   const d = Jogo.decide; assert.equal(d([[1, 1, 1], [0, 0]]), null); assert.equal(d([[1, 1, 1], [0, 0, 0]]), 0); assert.equal(d([[0, 0, 0], [1, 1, 1]]), 1);
   assert.equal(d([[1, 1, 1, 1, 1], [1, 1, 1, 1, 1]]), null); assert.equal(d([[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1]]), null); assert.equal(d([[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 0]]), 0);

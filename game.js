@@ -98,7 +98,7 @@ class Jogo {
       const vagas = D.ELENCO - p.elenco.length, media = p.moedas / vagas;
       const quer = D.FORM[p.esc.formacao].slice(1);
       for (const x of p.elenco) { const i = quer.indexOf(x.pos); if (i >= 0) quer.splice(i, 1); }
-      const falta = j.pos === 'GOL' ? 1.1 : quer.includes(j.pos) ? 1.12 : j.sec.some(s => quer.includes(s)) ? .95 : .5;
+      const falta = j.pos === 'GOL' ? 1.1 : quer.includes(j.pos) || j.cheio && j.sec.some(s => quer.includes(s)) ? 1.12 : j.sec.some(s => quer.includes(s)) ? .95 : .5;
       v = media * clamp(.3 + (j.ovr - 78) * .125, .12, 1.8) * falta * (.8 + this.r() * .45);
       v = Math.min(this.teto(p), Math.max(1, Math.round(v)));
     }
