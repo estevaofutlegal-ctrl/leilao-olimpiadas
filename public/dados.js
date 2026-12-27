@@ -20,7 +20,7 @@
   // "FIXO/PIVÔ" rende 3 a menos na segunda posicao; "FIXO=PIVÔ" rende igual nas duas.
   const LISTA = `CBC: Luiz 89 GOL; Rui 83 GOL; Pepe 84 FIXO; Gabriel Lazzarotto 88 FIXO; Piro 89 FIXO=PIVÔ; Ricardinho 86 ALA; Burrao 86 ALA; Luquinhas 85 ALA; Quirino 83 ALA
 Dinâmico: Xavier 87 GOL; Robinho 88 FIXO=ALA; Matsukawa 87 ALA; Pitta 86 ALA; Pietro 83 PIVÔ; João Félix 82 ALA
-José Feliciano: Pietro 85 GOL; Joazin 85 GOL; Caio Motta 85 FIXO; Vicente 83 FIXO; Cabral 81 FIXO; Beicin 88 ALA; Taturana 85 ALA; Itelmista 83 ALA; Lucão 79 ALA; Joaquim 86 PIVÔ; Gabriel 84 PIVÔ
+José Feliciano: Pietro 85 GOL; Joazin 85 GOL; Caio Motta 85 FIXO; Vicente 83 FIXO; Cabral 81 FIXO; Beicin 88 ALA; Taturana 85 ALA; Itelmista 83 ALA; LPPK 82 ALA; Lucão 79 ALA; Joaquim 86 PIVÔ; Gabriel 84 PIVÔ
 IPSG: Turista 83 GOL; Murici 83 FIXO; Arthur jery 70 ALA; Pele 84 ALA; Luquinhas 84 ALA; P10 85 PIVÔ
 Êxito: Antônio 81 GOL; Furquim 83 FIXO; Fernando 82 FIXO; Samuel 81 FIXO; Mosquito 79 ALA; José Gabriel 79 ALA; Paulino 87 PIVÔ; Paulinho Fofinho 50 ALA
 Militar: Amorim 80 GOL; Mayus 80 FIXO; Lazao 80 ALA; Paulin 80 ALA; Matheus 85 ALA; Latão 83 PIVÔ/ALA

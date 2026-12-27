@@ -14,7 +14,7 @@ const FILES = { '/': 'index.html', '/estilo.css': 'estilo.css', '/dados.js': 'da
 const MIME = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
-  if (url === '/saude') return res.end('ok');
+  if (url === '/saude') return res.end(`ok, partidas rolando: ${[...salas.values()].filter(r => rolando(r) && r.gente.some(m => m.ws)).length}`); // olhar antes de atualizar o site
   if (url === '/podio') {
     const sai = (st, o) => { res.writeHead(st, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
     if (!contas.ativo) return sai(200, { contas: false });
