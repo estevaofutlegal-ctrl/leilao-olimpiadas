@@ -37,7 +37,7 @@ function recebe(m) {
   else if (m.t === 'erro') { aviso(m.msg); const b = $('#contaok'); if (b) b.disabled = false; if (m.login) { conta = null; guarda.poe('conta', null); redesenha(); } }
   else if (m.t === 'visto') { pend.delete(m.id); if (m.erro) aviso(m.erro); }
   else if (m.t === 'lista') { lista = m.lista || D.JOGADORES; if ($('#dlg').open && $('#dlg').dataset.q === 'lista' && !dono()) abreLista(); }
-  else if (m.t === 'fora') { guarda.poe('vaga', null); S = A = null; if (location.search && !URLSALA) history.replaceState(0, '', '/'); $('#dlg').close(); mostra(); }
+  else if (m.t === 'fora') { const tinha = !!S; guarda.poe('vaga', null); S = A = null; if (location.search && !URLSALA) history.replaceState(0, '', '/'); if (tinha) $('#dlg').close(); mostra(); }
   else if (m.t === 'trocou') { parou = true; S = null; app.innerHTML = '<main class="inicio"><h1>Você abriu o jogo em outra aba</h1><p>Continue por lá, ou jogue por aqui.</p><button class="b forte" onclick="location.reload()">Jogar aqui</button></main>'; }
   else if (m.t === 'sala') {
     const voltou = !S; A = S; S = m; chegou = performance.now();
@@ -45,7 +45,7 @@ function recebe(m) {
     mostra();
   }
 }
-const aviso = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(aviso.t); aviso.t = setTimeout(() => e.classList.remove('on'), 2800); };
+const aviso = t => { const e = $('#toast'); e.textContent = t; if (e.showPopover) { e.popover = 'manual'; if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } /* por cima das janelas abertas */ e.classList.add('on'); clearTimeout(aviso.t); aviso.t = setTimeout(() => e.classList.remove('on'), 2800); };
 
 /* ---------- desenho: so troca o pedaco que mudou ---------- */
 function poe(id, html) { const e = typeof id === 'string' ? $('#' + id) : id; if (e && e._h !== html) { e.innerHTML = html; e._h = html; return true; } return false; }

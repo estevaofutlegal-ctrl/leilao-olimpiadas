@@ -27,14 +27,16 @@ function telaFotos() {
   ${meu.nEspera ? `<h3>Para aprovar (${meu.nEspera})</h3><div class="fila">${meu.espera.map(f => { const j = nomeJ(f.j); return `<div><img src="data:image/jpeg;base64,${f.img}" alt="Foto enviada para ${esc(j.nome)}"><b>${esc(j.nome)}</b><small>${esc(j.time)} · enviada por ${esc(f.de)}${FOTOS[f.j] ? ' · troca a atual' : ''}</small><div class="dois"><button class="b forte" data-f="fotosim" data-id="${f.id}">Aprovar</button><button class="b" data-f="fotonao" data-id="${f.id}">Recusar</button></div></div>`; }).join('')}</div>${meu.nEspera > meu.espera.length ? '<p>As próximas aparecem conforme você decide.</p>' : ''}` : ''}`;
   const cada = j => {
     const k = DADOS.chaveJ(j), ok = FOTOS[k], m = meu.minhas.find(f => f.jogador === k && f.estado === 'espera'), minha = meu.minhas.find(f => f.id === ok), tira = m ? m.id : chefe || minha ? ok : null;
-    return `<div>${ok ? `<img src="/foto/${ok}" alt="" loading="lazy">` : mini(j)}<b>${esc(j.nome)}</b><small>${m ? 'Esperando aprovação' : ok ? 'Com foto' : 'Sem foto'}</small>${pode ? `<button data-f="fotoesc" data-j="${esc(k)}" aria-label="${ok || m ? 'Trocar' : 'Mandar'} foto de ${esc(j.nome)}">${ok || m ? 'Trocar' : 'Mandar'}</button>` : ''}${tira ? `<button data-f="fototira" data-id="${tira}" aria-label="Apagar foto de ${esc(j.nome)}">Apagar</button>` : ''}</div>`;
+    return `<div>${ok ? `<img src="/foto/${ok}" alt="" loading="lazy">` : mini(j)}<b>${esc(j.nome)}</b><small>${m ? 'Esperando aprovação' : ok ? 'Com foto' : 'Sem foto'}</small>${pode ? `<span class="arq">${ok || m ? 'Trocar' : 'Mandar'}<input type="file" accept="image/*" data-j="${esc(k)}" aria-label="${ok || m ? 'Trocar' : 'Mandar'} foto de ${esc(j.nome)}"></span>` : ''}${tira ? `<button data-f="fototira" data-id="${tira}" aria-label="Apagar foto de ${esc(j.nome)}">Apagar</button>` : ''}</div>`;
   };
-  janela('fotos', 'Fotos dos jogadores', painel + `<p>${pode ? `Ache o jogador e mande a foto.${chefe ? ' As suas entram na hora.' : ' Ela aparece no jogo depois de aprovada.'} Mande só a sua, ou a de quem deixou. De menor de 18 anos, só com o OK dos pais: qualquer pessoa com o link vê.` : 'O envio de fotos está fechado.'}</p>` + times.map(t => `<section class="lt"><h3>${escudo(DADOS.kit(t))}${esc(t)}</h3><div class="minis fotos">${DADOS.JOGADORES.filter(j => j.time === t).map(cada).join('')}</div></section>`).join('') + '<input type="file" id="arq" accept="image/*" hidden>', 'larga');
-  $('#dlg').scrollTop = y; rolou = 0; $('#arq').onchange = e => { const f = e.target.files[0]; if (f) abreCorte(f); };
+  janela('fotos', 'Fotos dos jogadores', painel + `<p>${pode ? `Ache o jogador e mande a foto.${chefe ? ' As suas entram na hora.' : ' Ela aparece no jogo depois de aprovada.'} Mande só a sua, ou a de quem deixou. De menor de 18 anos, só com o OK dos pais: qualquer pessoa com o link vê.` : 'O envio de fotos está fechado.'}</p>` + times.map(t => `<section class="lt"><h3>${escudo(DADOS.kit(t))}${esc(t)}</h3><div class="minis fotos">${DADOS.JOGADORES.filter(j => j.time === t).map(cada).join('')}</div></section>`).join(''), 'larga');
+  $('#dlg').scrollTop = y; rolou = 0;
+  // o dedo toca no proprio campo de arquivo: varios celulares ignoram um campo escondido apertado pelo codigo
+  for (const c of document.querySelectorAll('#dlg .arq input')) { c.onclick = () => { c.value = ''; }; c.onchange = () => { const f = c.files[0]; if (!f) return; alvo = c.dataset.j; rolou = $('#dlg').scrollTop; aviso('Abrindo a foto…'); abreCorte(f); }; }
 }
 async function abreCorte(arq) {
   const url = URL.createObjectURL(arq), i = new Image();
-  try { i.src = url; await i.decode(); } catch { URL.revokeObjectURL(url); return aviso('Não consegui abrir essa foto. Tente outra, em JPG ou PNG.'); }
+  try { await new Promise((ok, nao) => { i.onload = ok; i.onerror = nao; i.src = url; }); if (!i.naturalWidth) throw 0; } catch { URL.revokeObjectURL(url); return aviso('Não consegui abrir essa foto. Tente outra, em JPG ou PNG.'); }
   const e = Math.min(1, 1400 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * e)); c.height = Math.max(1, Math.round(i.naturalHeight * e));
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
   corte = { c, min: Math.max(FW / c.width, FH / c.height), z: 1, x: c.width / 2, y: c.height / 2 };
@@ -52,7 +54,6 @@ function pintaCorte() {
 const umaVez = async f => { if (ocupado) return; ocupado = true; try { await f(); } finally { ocupado = false; } };
 const FOTOF = {
   fotos: () => umaVez(async () => { if (tela && !$('#dlg').open) rolou = 0; if (!conta) { aviso('Entre na sua conta para mandar a foto.'); const s = $('#nome'); if (s) s.focus(); return; } if (await pedeFotos({ a: 've' })) telaFotos(); }),
-  fotoesc(b) { alvo = b.dataset.j; rolou = $('#dlg').scrollTop; $('#arq').value = ''; $('#arq').click(); },
   fotovai: b => umaVez(async () => {
     b.disabled = true; let d; for (const q of [.86, .7, .5, .3]) { d = $('#corte').toDataURL('image/jpeg', q).split(',')[1]; if (d.length < 115000) break; }
     if (await pedeFotos({ a: 'manda', j: alvo, img: d })) { aviso(conta.chefe ? 'Foto no jogo!' : 'Foto enviada! Falta aprovar.'); telaFotos(); } else b.disabled = false;
