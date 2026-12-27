@@ -27,9 +27,11 @@ function camisa(t, nome, num, gol) {
   return `<svg class="camisa" viewBox="0 0 200 196" aria-hidden="true"><clipPath id="${id}"><path d="${corpo}"/></clipPath>${gol ? luva(20) + luva(180) : ''}<g clip-path="url(#${id})">${estampa(t, 200, 196, a, b)}<path d="M47 60Q54 120 46 196H0V60zM153 60Q146 120 154 196H200V60z" fill="#000" opacity=".13"/><path d="M62 0Q100 44 138 0" fill="none" stroke="#fff" stroke-width="9"/></g><path d="${corpo}" fill="none" stroke="#0a1a52" stroke-width="5" stroke-linejoin="round"/><g text-anchor="middle" fill="#fff" stroke="#0a1a52" paint-order="stroke" stroke-linejoin="round"><text x="100" y="63" font-size="23" stroke-width="7" textLength="${larg}" lengthAdjust="spacingAndGlyphs">${esc(n)}</text><text x="100" y="152" font-size="104" stroke-width="12" class="num">${num}</text></g></svg>`;
 }
 const NIVEL = o => o >= 88 ? 'ouro' : o >= 85 ? 'prata' : 'bronze';
+let FOTOS = {}; // jogador -> foto aprovada
+const fotoFig = j => { const id = FOTOS[DADOS.chaveJ(j)]; return id ? `<div class="fig-foto"><img src="/foto/${id}" alt="" onerror="this.parentNode.remove()"><b>${j.ovr}</b></div>` : ''; }; // sem a foto, aparece a camisa que esta embaixo
 function figurinha(j, cls = '') {
   const t = DADOS.kit(j.time);
-  return `<article class="fig ${NIVEL(j.ovr)} ${cls}" style="--c:${t.cor};--c2:${t.cor2}"><div class="fig-in"><span class="fig-pos">${j.pos}</span>${escudo(t)}${camisa(t, j.nome, j.ovr, j.pos === 'GOL')}<div class="fig-nome"><b style="--k:${Math.min(1, 10.5 / j.nome.length).toFixed(2)}">${esc(j.nome)}</b><small>${esc(j.time)}${j.sec.length ? ' · também ' + j.sec.join(' e ').toLowerCase() : ''}</small></div></div></article>`;
+  return `<article class="fig ${NIVEL(j.ovr)} ${cls}" style="--c:${t.cor};--c2:${t.cor2}"><div class="fig-in"><span class="fig-pos">${j.pos}</span>${escudo(t)}${camisa(t, j.nome, j.ovr, j.pos === 'GOL')}${fotoFig(j)}<div class="fig-nome"><b style="--k:${Math.min(1, 10.5 / j.nome.length).toFixed(2)}">${esc(j.nome)}</b><small>${esc(j.time)}${j.sec.length ? ' · também ' + j.sec.join(' e ').toLowerCase() : ''}</small></div></div></article>`;
 }
 const mini = (j, cls = '') => `<span class="mini ${cls}" title="${esc(j.nome)}">${camisa(DADOS.kit(j.time), j.nome, j.ovr, j.pos === 'GOL')}</span>`;
 // placar luminoso de sete segmentos
@@ -41,7 +43,7 @@ const moeda = '<svg class="ico moeda" viewBox="0 0 24 24" aria-hidden="true"><ci
 const medalha = i => `<svg class="medalha" viewBox="0 0 48 64" aria-hidden="true"><path d="M8 0H22L30 30H18z" fill="#e5434a"/><path d="M40 0H26L18 30H30z" fill="#fff"/><circle cx="24" cy="43" r="19" fill="${['#ffce2e', '#d5dbe6', '#dd8a4b'][i]}" stroke="${['#9a6200', '#6d7890', '#7c4115'][i]}" stroke-width="3"/><text x="24" y="53" text-anchor="middle" font-size="29" fill="#0a1a52">${i + 1}</text></svg>`;
 const martelo = '<svg class="martelo" viewBox="0 0 100 100" aria-hidden="true"><g class="cabo"><rect x="42" y="38" width="52" height="11" rx="5" fill="#c9803d" stroke="#0a1a52" stroke-width="4"/><rect x="18" y="16" width="30" height="54" rx="6" fill="#a65a22" stroke="#0a1a52" stroke-width="4"/><path d="M18 28H48M18 58H48" stroke="#ffce2e" stroke-width="5"/></g><rect x="8" y="80" width="52" height="13" rx="5" fill="#7a3f14" stroke="#0a1a52" stroke-width="4"/></svg>';
 const trofeu = '<svg class="trofeu" viewBox="0 0 120 130" aria-hidden="true"><g stroke="#0a1a52" stroke-width="5" stroke-linejoin="round"><path d="M30 22H12Q10 56 40 60M90 22H108Q110 56 80 60" fill="none" stroke-width="13"/><path d="M30 22H12Q10 56 40 60M90 22H108Q110 56 80 60" fill="none" stroke="#ffce2e" stroke-width="5"/><path d="M28 10H92Q94 66 66 78V94H54V78Q26 66 28 10z" fill="#ffce2e"/><path d="M34 96H86V120H34z" fill="#e5434a"/></g><path d="M41 18Q41 48 52 62" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".75"/></svg>';
-const I = {
+const I = { foto: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
   elo: '<path d="M10 14a4.500 4.500 0 0 0 6.400 0l3-3a4.500 4.500 0 0 0-6.400-6.400l-1 1M14 10a4.500 4.500 0 0 0-6.400 0l-3 3a4.500 4.500 0 0 0 6.400 6.400l1-1"/>',
   livro: '<path d="M12 6Q8 3.500 3 4.500V19Q8 18 12 20.500Q16 18 21 19V4.500Q16 3.500 12 6zM12 6V20"/>',
   som: '<path d="M4 9.500V14.500H8L13 19V5L8 9.500zM16.500 9Q18.500 12 16.500 15M19 6.500Q22.500 12 19 17.500"/>',

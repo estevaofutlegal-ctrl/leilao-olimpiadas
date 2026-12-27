@@ -26,13 +26,14 @@ setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ping"}'); }, 2
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !parou && ws && ws.readyState > 1) { tentativas = 0; } });
 function redesenha() { if (tela === 'inicio') { tela = ''; mostra(); } }
 function recebe(m) {
-  if (m.t === 'oi') { if (contas !== m.contas) { contas = m.contas; redesenha(); } document.body.classList.toggle('semconta', !contas); if (contas && !S) pegaDia(); }
+  if (m.t === 'oi') { if (contas !== m.contas) { contas = m.contas; redesenha(); } document.body.classList.toggle('semconta', !contas); if (contas && !S) { pegaDia(); pegaFotos(); } }
   else if (m.t === 'conta') {
     if (m.tente) return;
-    const antes = conta && conta.nome; conta = m.nome ? { nome: m.nome, ficha: m.ficha || (conta && conta.ficha) } : null; guarda.poe('conta', conta);
+    const antes = conta && conta.nome; conta = m.nome ? { nome: m.nome, ficha: m.ficha || (conta && conta.ficha), chefe: !!m.chefe } : null; guarda.poe('conta', conta);
     if (m.ficha) aviso(`Bem-vindo ao jogo, ${m.nome}!`); if ((conta && conta.nome) !== antes) redesenha();
+    pegaFotos();
   }
-  else if (m.t === 'entrou') { guarda.poe('vaga', { cod: m.cod, chave: m.chave }); history.replaceState(0, '', '/?sala=' + m.cod); if (criei && guarda.le('lista')) { tx({ t: 'lista', lista: guarda.le('lista') }); aviso('Usando a sua lista de jogadores.'); } criei = false; if (m.ver && !m.volta) aviso('Você entrou na torcida.'); }
+  else if (m.t === 'entrou') { guarda.poe('vaga', { cod: m.cod, chave: m.chave }); history.replaceState(0, '', '/?sala=' + m.cod); if (criei && guarda.le('lista')) { tx({ t: 'lista', lista: guarda.le('lista') }); aviso('Usando a sua lista de jogadores.'); } criei = false; pegaFotos(); if (m.ver && !m.volta) aviso('Você entrou na torcida.'); }
   else if (m.t === 'erro') { aviso(m.msg); const b = $('#contaok'); if (b) b.disabled = false; if (m.login) { conta = null; guarda.poe('conta', null); redesenha(); } }
   else if (m.t === 'visto') { pend.delete(m.id); if (m.erro) aviso(m.erro); }
   else if (m.t === 'lista') { lista = m.lista || D.JOGADORES; if ($('#dlg').open && $('#dlg').dataset.q === 'lista' && !dono()) abreLista(); }
@@ -83,11 +84,11 @@ CASCA.inicio = () => {
   const n = guarda.le('nome') || '', craques = [...D.JOGADORES].filter(j => j.ovr >= 88).sort(() => Math.random() - .5), gol = craques.find(j => j.pos === 'GOL');
   const tres = [craques.filter(j => j !== gol)[0], gol, craques.filter(j => j !== gol)[1]];
   const dd = contas ? '<section class="quadro dia"><h2>Pódio do dia <small>zera à meia-noite</small></h2><div id="i-dia"></div></section>' : '';
-  setTimeout(pintaDia);
-  return cab() + `<main class="inicio ${contas ? 'comdia' : ''}"><section class="capa"><h1><span>Leilão</span><span>Olimpíadas</span><em>Jataí</em></h1><p>100 moedas, 5 jogadores e uma medalha de ouro. Dispute os craques com seus amigos.</p><div class="leque">${tres.map(j => figurinha(j)).join('')}</div></section>
+  leque = tres; setTimeout(() => { pintaDia(); pintaFotos(); });
+  return cab() + `<main class="inicio ${contas ? 'comdia' : ''}"><section class="capa"><h1><span>Leilão</span><span>Olimpíadas</span><em>Jataí</em></h1><p>100 moedas, 5 jogadores e uma medalha de ouro. Dispute os craques com seus amigos.</p><div class="leque" id="i-leque"></div></section>
   ${contas && !conta ? FICHA() : `<form class="ficha" id="form">${contas ? `<div class="quem"><b>${esc(conta.nome)}</b><button type="button" data-f="desloga">Sair da conta</button></div><input type="hidden" id="nome" value="${esc(conta.nome)}">` : `<label for="nome">Seu nome</label><input id="nome" maxlength="14" autocomplete="nickname" value="${esc(n)}" placeholder="Como te chamam?">`}
   ${URLSALA ? `<button class="b forte" data-f="entra">Entrar na sala ${URLSALA}</button><div class="dois"><button class="b" type="button" data-f="assiste">Só assistir</button><button class="b" type="button" data-f="cria">Criar outra</button></div><input type="hidden" id="cod" value="${URLSALA}">`
-    : `<button class="b forte" type="button" data-f="cria">Criar sala</button><label for="cod">Recebeu um código?</label><input id="cod" maxlength="5" placeholder="K7M2P" autocapitalize="characters" autocomplete="off" spellcheck="false"><div class="dois"><button class="b" data-f="entra">Entrar</button><button class="b" type="button" data-f="assiste">Só assistir</button></div>`}</form>`}${dd}</main>`;
+    : `<button class="b forte" type="button" data-f="cria">Criar sala</button><label for="cod">Recebeu um código?</label><input id="cod" maxlength="5" placeholder="K7M2P" autocapitalize="characters" autocomplete="off" spellcheck="false"><div class="dois"><button class="b" data-f="entra">Entrar</button><button class="b" type="button" data-f="assiste">Só assistir</button></div>`}</form>`}<div id="i-fotos"></div>${dd}</main>`;
 };
 /* ---------- sala de espera ---------- */
 CASCA.sala = () => cab() + `<main class="espera"><section class="quadro cod"><h2>Código da sala</h2><strong id="codigo">${S.cod}</strong><button class="b forte" data-f="convida">${ico('elo')}Convidar amigos</button></section>
@@ -381,6 +382,7 @@ const F = {
   foco(b) { foco = +b.dataset.id; marca = null; PINTA.copa(); },
   zona(b) { const m = meuPen(); if (m && m.id === foco) tx({ t: 'zona', jogo: m.id, z: b.dataset.z }); },
 };
+Object.assign(F, FOTOF);
 document.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b || b.disabled) return; e.preventDefault(); F[b.dataset.f](b); });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.zona')) { e.preventDefault(); F.zona(e.target); } });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.q === 'conta') F.contaok(); else F.entra(); });

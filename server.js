@@ -3,6 +3,7 @@ const { randomInt, randomUUID } = require('crypto');
 const { WebSocketServer } = require('ws');
 const { Jogo, D } = require('./game');
 const contas = require('./contas').abreContas();
+const fotos = require('./fotos').abreFotos(contas, process.env.CHEFE || 'estevaogoat'); // a conta que abre o envio e aprova as fotos
 
 const PORT = process.env.PORT || 3000;
 const VEL = Number(process.env.VEL || 1); // relogio mais rapido, so nos testes
@@ -10,8 +11,23 @@ const CARENCIA = 20000 / VEL, MAX = 8, VERMAX = 20;
 const salas = new Map();
 const zero = Date.now(), agora = () => VEL === 1 ? Date.now() : zero + (Date.now() - zero) * VEL;
 
-const FILES = { '/': 'index.html', '/estilo.css': 'estilo.css', '/dados.js': 'dados.js', '/arte.js': 'arte.js', '/som.js': 'som.js', '/jogo.js': 'jogo.js' };
+const FILES = { '/': 'index.html', '/estilo.css': 'estilo.css', '/dados.js': 'dados.js', '/arte.js': 'arte.js', '/som.js': 'som.js', '/fotos.js': 'fotos.js', '/jogo.js': 'jogo.js' };
 const MIME = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
+const responde = (res, st, o) => { res.writeHead(st, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+async function rotaFotos(req, res, url) {
+  if (!contas.ativo) return responde(res, 200, { fotos: {}, resta: 0 });
+  if (url !== '/fotos') {
+    const b = await fotos.imagem(url.slice(6)); if (!b) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=604800, immutable' }); return res.end(b);
+  }
+  if (req.method !== 'POST') return responde(res, 200, await fotos.geral());
+  const ip = 'fotos ' + String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
+  if (demais(ip, 600)) return responde(res, 429, { erro: 'Muitos pedidos. Espere 10 minutos.' }); conta1(ip);
+  let t = ''; req.setEncoding('latin1'); for await (const p of req) { t += p; if (t.length > 160000) { responde(res, 413, { erro: 'Foto grande demais.' }); return req.destroy(); } }
+  let m; try { m = JSON.parse(Buffer.from(t, 'latin1').toString('utf8')); } catch {} if (!m || typeof m !== 'object') return responde(res, 400, { erro: 'Pedido inválido.' });
+  const c = typeof m.ficha === 'string' ? await contas.ficha(m.ficha) : null; if (!c) return responde(res, 401, { erro: 'Entre na sua conta para mandar fotos.' });
+  const r = await fotos.faz(c, m); responde(res, r.erro ? 400 : 200, r);
+}
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/saude') return res.end(`ok, partidas rolando: ${[...salas.values()].filter(r => rolando(r) && r.gente.some(m => m.ws)).length}`); // olhar antes de atualizar o site
@@ -20,6 +36,7 @@ const server = http.createServer((req, res) => {
     if (!contas.ativo) return sai(200, { contas: false });
     return void contas.podio().then(v => sai(200, v), e => { console.error('podio', e.message); sai(503, { contas: true, erro: true }); });
   }
+  if (url === '/fotos' || url.startsWith('/foto/')) return void rotaFotos(req, res, url).catch(e => { console.error('fotos', e.message); if (!res.headersSent) responde(res, 503, { erro: 'Não consegui abrir as fotos agora. Tente de novo em instantes.' }); });
   const file = Object.hasOwn(FILES, url) && FILES[url];
   if (!file) { res.writeHead(404); return res.end(); }
   fs.readFile(path.join(__dirname, 'public', file), (e, b) => {
@@ -105,7 +122,7 @@ const demais = (k, max) => { const t = tentou.get(k); return !!t && Date.now() -
 const conta1 = k => { const t = tentou.get(k); if (t && Date.now() - t.em < LIMITE) t.n++; else tentou.set(k, { em: Date.now(), n: 1 }); };
 async function conta(ws, m) {
   if (!contas.ativo) return manda(ws, { t: 'conta', nome: null });
-  if (m.t === 'ficha') { const c = typeof m.ficha === 'string' ? await contas.ficha(m.ficha) : null; ws.quem = c; return manda(ws, { t: 'conta', nome: c && c.nome }); }
+  if (m.t === 'ficha') { const c = typeof m.ficha === 'string' ? await contas.ficha(m.ficha) : null; ws.quem = c; return manda(ws, { t: 'conta', nome: c && c.nome, chefe: fotos.ehChefe(c) }); }
   if (m.t === 'deslogar') { if (ws.sala) return; ws.quem = null; if (typeof m.ficha === 'string') await contas.fecha(m.ficha); return manda(ws, { t: 'conta', nome: null }); }
   if (ws.ocupada) return; ws.ocupada = true;
   try {
@@ -114,7 +131,7 @@ async function conta(ws, m) {
     if (demais(ip, 60) || (!m.nova && demais(kn, 10))) return erro(ws, 'Muitas tentativas. Espere 10 minutos.');
     const c = await (m.nova ? contas.cria(nome, m.senha) : contas.entra(nome, m.senha));
     if (c.erro) { conta1(ip); if (c.senha) conta1(kn); return erro(ws, c.erro); }
-    if (m.nova) conta1(ip); ws.quem = { id: c.id, nome: c.nome }; manda(ws, { t: 'conta', nome: c.nome, ficha: c.ficha });
+    if (m.nova) conta1(ip); ws.quem = { id: c.id, nome: c.nome }; manda(ws, { t: 'conta', nome: c.nome, ficha: c.ficha, chefe: fotos.ehChefe(c) });
   } finally { ws.ocupada = false; }
 }
 // Titulo so vale para o podio do dia quando pelo menos duas contas disputaram: ganhar so de robo nao conta.
@@ -237,3 +254,4 @@ setInterval(() => {
 }, 25000).unref();
 
 server.listen(PORT, () => console.log(`Leilão Olimpíadas Jataí em http://localhost:${PORT}`));
+if (contas.ativo) contas.banco().then(b => b.porChave(process.env.CHEFE || 'estevaogoat')).then(c => console.log('conta que aprova as fotos:', c ? 'já existe' : 'AINDA NÃO FOI CRIADA'), e => console.error('chefe', e.message));

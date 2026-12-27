@@ -33,6 +33,7 @@ Tais: Carnaval 80 GOL; Bracin 88 GOL; Bispo 87 FIXO; Estevão 89 ALA; Ryan 89 AL
     });
   });
   const chave = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+  const chaveJ = j => chave(j.nome) + '|' + chave(j.time); // ha nomes repetidos em times diferentes
   // Uniforme de um time pelo nome; times que nao conhecemos ganham uma cor fixa.
   function kit(nome) {
     const k = chave(nome), t = TIMES.find(x => x.k === k);
@@ -48,6 +49,6 @@ Tais: Carnaval 80 GOL; Bracin 88 GOL; Bispo 87 FIXO; Estevão 89 ALA; Ryan 89 AL
     if (pos === 'GOL' || j.pos === 'GOL') return j.ovr - 25;
     return j.ovr - 12;
   }
-  const D = { TIMES, CORES, POS, FORM, JOGADORES, kit, chave, nota, ESTILOS: ['toque', 'contra', 'pressao'], POSTURAS: ['defensiva', 'equilibrada', 'ofensiva'], ZONAS: ['se', 'sd', 'ie', 'id', 'meio'], LADOS: ['esq', 'meio', 'dir'], MOEDAS: 100, ELENCO: 5 };
+  const D = { TIMES, CORES, POS, FORM, JOGADORES, kit, chave, chaveJ, nota, ESTILOS: ['toque', 'contra', 'pressao'], POSTURAS: ['defensiva', 'equilibrada', 'ofensiva'], ZONAS: ['se', 'sd', 'ie', 'id', 'meio'], LADOS: ['esq', 'meio', 'dir'], MOEDAS: 100, ELENCO: 5 };
   if (typeof module !== 'undefined') module.exports = D; else g.DADOS = D;
 })(this);
